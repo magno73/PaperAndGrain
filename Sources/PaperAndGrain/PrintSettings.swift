@@ -27,6 +27,8 @@ struct BookCover: Codable, Hashable, Sendable {
     var typography: EditorialTypography? = nil
     var frontTitleFrame: PageRect? = nil
     var backTextFrame: PageRect? = nil
+    var frontTitleRuns: [EditorialTextRun]? = nil
+    var backTextRuns: [EditorialTextRun]? = nil
     var frontPhotoPlacement: PhotoPlacement? = nil
     var backPhotoPlacement: PhotoPlacement? = nil
 }

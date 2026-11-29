@@ -57,6 +57,9 @@ struct EditorView: View, Localizing {
     /// Active inline editing session, used to register one undo step when editing ends.
     @State var textEditSession: TextEditSession?
 
+    /// Live selection and cursor typing attributes for Keynote-style per-range formatting.
+    @State var inlineTextState = InlineTextEditingState()
+
     /// Click point inside the text frame that started inline editing, for caret placement.
     @State var inlineEditClickPoint: CGPoint?
 
@@ -425,7 +428,9 @@ struct EditorView: View, Localizing {
             get: { page?.text ?? "" },
             set: { value in
                 guard let index else { return }
+                let old = book.pages[index].text
                 book.pages[index].text = value
+                book.pages[index].storyRuns = EditorialRichText.adjusted(book.pages[index].storyRuns, from: old, to: value)
             }
         )
     }
@@ -607,6 +612,7 @@ struct EditorView: View, Localizing {
                                  onContextMenu: canvasMenu(at:), canTurnPages: canTurnPages(at:),
                                  onTurnPage: turnCanvasPage, onSelectAll: selectAllObjects,
                                  onBeginTextEditing: beginTextEditingFromKeyboard,
+                                 onToggleTextStyle: toggleSelectedTextStyle,
                                  canBeginMarquee: canBeginMarquee(at:),
                                  onMarquee: { updateMarquee(from: $0, to: $1, ended: $2) },
                                  onDoubleClick: doubleClickCanvas(at:), onScroll: scrollCanvas(at:delta:),
@@ -781,6 +787,7 @@ struct TextEditSession: Equatable {
     }
     let target: Target
     let initialText: String
+    let initialRuns: [EditorialTextRun]?
 }
 
 struct CoverImage {
@@ -830,10 +837,15 @@ final class EditorUndo {
                 if page.id != restoringStoryOnPageID {
                     restored.text = latest.text
                     restored.heading = latest.heading
+                    restored.storyRuns = latest.storyRuns
+                    restored.headingRuns = latest.headingRuns
                 }
                 restored.textBoxes = page.textBoxes?.map { box in
                     var restoredBox = box
-                    restoredBox.text = latest.textBoxes?.first { $0.id == box.id }?.text ?? box.text
+                    if let latestBox = latest.textBoxes?.first(where: { $0.id == box.id }) {
+                        restoredBox.text = latestBox.text
+                        restoredBox.textRuns = latestBox.textRuns
+                    }
                     return restoredBox
                 }
                 return restored
@@ -845,37 +857,53 @@ final class EditorUndo {
     }
 
     func registerTextEdit(_ manager: UndoManager, binding: Binding<Book>, bookID: UUID,
-                          target editTarget: TextEditSession.Target, previous: String, name: String) {
+                          target editTarget: TextEditSession.Target,
+                          previous: String, previousRuns: [EditorialTextRun]? = nil, name: String) {
         manager.registerUndo(withTarget: self) { [weak manager] target in
             guard let manager, binding.wrappedValue.id == bookID else { return }
             let current: String
+            let currentRuns: [EditorialTextRun]?
             switch editTarget {
             case let .box(pageID, boxID):
                 guard let pageIndex = binding.wrappedValue.pages.firstIndex(where: { $0.id == pageID }),
                       let boxIndex = binding.wrappedValue.pages[pageIndex].textBoxes?.firstIndex(where: { $0.id == boxID })
                 else { return }
                 current = binding.wrappedValue.pages[pageIndex].textBoxes?[boxIndex].text ?? ""
+                currentRuns = binding.wrappedValue.pages[pageIndex].textBoxes?[boxIndex].textRuns
                 binding.wrappedValue.pages[pageIndex].textBoxes?[boxIndex].text = previous
+                binding.wrappedValue.pages[pageIndex].textBoxes?[boxIndex].textRuns = previousRuns
             case let .heading(pageID):
                 guard let pageIndex = binding.wrappedValue.pages.firstIndex(where: { $0.id == pageID }) else { return }
                 current = binding.wrappedValue.pages[pageIndex].heading ?? ""
+                currentRuns = binding.wrappedValue.pages[pageIndex].headingRuns
                 binding.wrappedValue.pages[pageIndex].heading = previous.isEmpty ? nil : previous
+                binding.wrappedValue.pages[pageIndex].headingRuns = previousRuns
             case let .story(pageID):
                 guard let pageIndex = binding.wrappedValue.pages.firstIndex(where: { $0.id == pageID }) else { return }
                 current = binding.wrappedValue.pages[pageIndex].text
+                currentRuns = binding.wrappedValue.pages[pageIndex].storyRuns
                 binding.wrappedValue.pages[pageIndex].text = previous
+                binding.wrappedValue.pages[pageIndex].storyRuns = previousRuns
             case let .caption(photoID):
                 guard let photoIndex = binding.wrappedValue.photos.firstIndex(where: { $0.id == photoID }) else { return }
                 current = binding.wrappedValue.photos[photoIndex].caption ?? ""
+                currentRuns = nil
                 binding.wrappedValue.photos[photoIndex].caption = previous.isEmpty ? nil : previous
             case let .cover(side):
                 var cover = binding.wrappedValue.cover ?? BookCover(title: binding.wrappedValue.title)
                 current = side == .front ? cover.title : (cover.backText ?? "")
-                if side == .front { cover.title = previous } else { cover.backText = previous.isEmpty ? nil : previous }
+                currentRuns = side == .front ? cover.frontTitleRuns : cover.backTextRuns
+                if side == .front {
+                    cover.title = previous
+                    cover.frontTitleRuns = previousRuns
+                } else {
+                    cover.backText = previous.isEmpty ? nil : previous
+                    cover.backTextRuns = previousRuns
+                }
                 binding.wrappedValue.cover = cover
             }
             target.registerTextEdit(manager, binding: binding, bookID: bookID, target: editTarget,
-                                    previous: current, name: name)
+                                    previous: current, previousRuns: currentRuns, name: name)
         }
         manager.setActionName(name)
     }

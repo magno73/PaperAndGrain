@@ -110,6 +110,8 @@ struct PageTextBox: Identifiable, Codable, Hashable, Sendable {
     var text = ""
     var frame: PageRect
     var typography: EditorialTextStyle? = nil
+    /// Character-level inline formatting runs; absent in older books.
+    var textRuns: [EditorialTextRun]? = nil
     var usesFullWidth: Bool? = nil
     /// Box fill as 0xRRGGBB; nil uses the paper color of the template.
     var backgroundColor: UInt32? = nil
@@ -187,8 +189,10 @@ struct PageComposition {
         let overPhoto = storyBackground != nil
         let titleWidth = page.titleFrame?.rect(in: bounds).width ?? area.width
         let titleStyle = style.fittedTitleStyle(page.heading, width: titleWidth, mixed: mixed, override: book.titleStyle(for: page))
-        let title = style.typography("", heading: page.heading, mixed: mixed, titleStyle: titleStyle, overPhoto: overPhoto)
-        let body = style.typography(page.text, heading: nil, mixed: mixed, bodyStyle: book.bodyStyle(for: page), overPhoto: overPhoto)
+        let title = style.typography("", heading: page.heading, mixed: mixed, titleStyle: titleStyle,
+                                     overPhoto: overPhoto, titleRuns: page.headingRuns)
+        let body = style.typography(page.text, heading: nil, mixed: mixed, bodyStyle: book.bodyStyle(for: page),
+                                    overPhoto: overPhoto, bodyRuns: page.storyRuns)
         var blocks: [TextBlock] = []
         let titleHeight = EditorialTypesetter.requiredHeight(title, width: titleWidth)
         if (title.length > 0 && story != nil) || page.titleFrame != nil {
@@ -234,11 +238,13 @@ struct PageComposition {
         let override = book.titleStyle(for: page)
         let title = width.map { style.fittedTitleStyle(page.heading, width: $0, mixed: mixed, override: override) } ?? override
         return style.typography(page.text, heading: page.heading, mixed: mixed,
-                                titleStyle: title, bodyStyle: book.bodyStyle(for: page), overPhoto: overPhoto)
+                                titleStyle: title, bodyStyle: book.bodyStyle(for: page), overPhoto: overPhoto,
+                                titleRuns: page.headingRuns, bodyRuns: page.storyRuns)
     }
 
     static func boxText(box: PageTextBox, book: Book) -> NSAttributedString {
-        book.editorialStyle.typography(box.text, heading: nil, mixed: true, bodyStyle: book.bodyStyle(for: box))
+        book.editorialStyle.typography(box.text, heading: nil, mixed: true, bodyStyle: book.bodyStyle(for: box),
+                                       bodyRuns: box.textRuns)
     }
 
     let bounds: CGRect
@@ -654,8 +660,9 @@ struct BookCoverGeometry {
         // without changing its crop, so print and editor show the same picture inside the trim.
         let automaticPhotoFrame: CGRect
         let automaticTitleFrame: CGRect?
+        let coverRuns = front ? book.cover?.frontTitleRuns : book.cover?.backTextRuns
         if book.template == nil {
-            title = style.typography(titleText, heading: nil, mixed: false, bodyStyle: override)
+            title = style.typography(titleText, heading: nil, mixed: false, bodyStyle: override, bodyRuns: coverRuns)
             background = 0x292929
             fills = true
             automaticPhotoFrame = CGRect(x: 0, y: 0, width: w, height: h)
@@ -676,7 +683,7 @@ struct BookCoverGeometry {
                 let defaultHeight = panel.height * (style.coverTitleBelow ? 0.28 : 0.25)
                 let adapted = style.fittedTitleStyle(titleText, width: manual?.width ?? panel.width,
                                                      mixed: false, override: override)
-                let large = style.typography("", heading: titleText, mixed: false, titleStyle: adapted)
+                let large = style.typography("", heading: titleText, mixed: false, titleStyle: adapted, titleRuns: coverRuns)
                 if custom || EditorialTypesetter.requiredHeight(large, width: manual?.width ?? panel.width) <= defaultHeight {
                     title = large
                 } else {
@@ -684,7 +691,7 @@ struct BookCoverGeometry {
                     let base = book.editorialStyle
                     let fitted = base.fittedTitleStyle(titleText, width: manual?.width ?? panel.width,
                                                        mixed: false, override: override)
-                    title = base.typography("", heading: titleText, mixed: false, titleStyle: fitted)
+                    title = base.typography("", heading: titleText, mixed: false, titleStyle: fitted, titleRuns: coverRuns)
                 }
                 var picture = style.coverPicture(in: panel, bleed: 0)
                 let needed = custom ? EditorialTypesetter.requiredHeight(title, width: panel.width) : 0
@@ -707,7 +714,7 @@ struct BookCoverGeometry {
                 }
                 automaticPhotoFrame = picture
             } else {
-                title = style.typography(titleText, heading: nil, mixed: true, bodyStyle: override)
+                title = style.typography(titleText, heading: nil, mixed: true, bodyStyle: override, bodyRuns: coverRuns)
                 var picture = CGRect(x: inset * 1.35, y: h * 0.38, width: max(0, w - 2.7 * inset), height: h * 0.28)
                 if custom {
                     let needed = EditorialTypesetter.requiredHeight(title, width: picture.width)

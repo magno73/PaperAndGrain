@@ -224,13 +224,7 @@ extension EditorView {
                         }
                         .pickerStyle(.segmented)
                     }
-                    TextField(tr("Page Heading", key: "inspector.page_heading"), text: Binding(
-                        get: { self.page?.heading ?? "" },
-                        set: { value in
-                            guard let index else { return }
-                            book.pages[index].heading = value.isEmpty ? nil : value
-                        }
-                    ))
+                    TextField(tr("Page Heading", key: "inspector.page_heading"), text: pageEditorialText(.title, on: page.id))
                     .textFieldStyle(.roundedBorder)
                     .focused($headingFocused)
                     .checksSpelling()
@@ -379,6 +373,7 @@ extension EditorView {
         case box(page: UUID, box: UUID)
         case heading(page: UUID)
         case story(page: UUID)
+        case storyGroup(page: UUID)
         case cover(CoverSide)
     }
 
@@ -393,7 +388,7 @@ extension EditorView {
         switch selectedEditorial {
         case let .page(id, .title)? where id == page.id: return .heading(page: id)
         case let .page(id, _)? where id == page.id: return .story(page: id)
-        case let .storyGroup(id)? where id == page.id: return .story(page: id)
+        case let .storyGroup(id)? where id == page.id: return .storyGroup(page: id)
         default: return nil
         }
     }
@@ -406,11 +401,15 @@ extension EditorView {
         case let .box(pageID, boxID)?:
             if let leaf = book.pages.first(where: { $0.id == pageID }),
                let box = leaf.textBoxes?.first(where: { $0.id == boxID }) {
+                let target = TextEditSession.Target.box(pageID: pageID, boxID: boxID)
                 caption(tr("Text Box"))
                 EditorialTypographyControls(style: boxTextStyle(boxID, on: pageID),
                                            inherited: style.defaultBodyStyle.applying(book.typography?.body),
                                            language: language, sampleText: box.text,
-                                           defaultInk: style.ink, palette: palette)
+                                           defaultInk: style.ink, palette: palette,
+                                           inlineAdapter: inlineFormatAdapter(for: target),
+                                           onBlockAttributeCleared: { clearInlineRuns(for: target, $0) },
+                                           onBlockReset: box.textRuns == nil ? nil : { setRuns(nil, for: target) })
                     .id(boxID)
                 let frame = box.frame.rect(in: pageComposition(leaf).bounds)
                     .insetBy(dx: box.textInsetPoints, dy: box.textInsetPoints)
@@ -438,29 +437,29 @@ extension EditorView {
             }
         case let .story(pageID)?:
             if let leaf = book.pages.first(where: { $0.id == pageID }) {
+                storyFormat(leaf, palette: palette)
+                layerButtons(LayerTarget(pageID: pageID, layer: .story))
+            }
+        case let .storyGroup(pageID)?:
+            if let leaf = book.pages.first(where: { $0.id == pageID }) {
                 headingFormat(leaf, palette: palette)
                 Divider()
-                caption(tr("Story"))
-                EditorialTypographyControls(style: pageTextStyle(\.body, on: pageID),
-                                           inherited: style.defaultBodyStyle.applying(book.typography?.body),
-                                           language: language, sampleText: leaf.text,
-                                           defaultInk: leaf.arrangement == .textOverPhoto ? style.overlayInk : style.ink,
-                                           palette: palette)
-                    .id(pageID)
-                let blocks = pageComposition(leaf).storyDrawingBlocks(page: leaf, book: book)
-                if blocks.contains(where: { !EditorialTypesetter.fits($0.text, in: $0.frame) }) {
-                    typeOverflow(tr("Some lines exceed the text frame."))
-                }
+                storyFormat(leaf, palette: palette)
                 layerButtons(LayerTarget(pageID: pageID, layer: .story))
             }
         case let .cover(side)?:
             let front = side == .front
             let defaultStyle = front && book.template != nil ? style.defaultTitleStyle(mixed: false) : style.defaultBodyStyle
+            let target = TextEditSession.Target.cover(side)
+            let hasRuns = front ? book.cover?.frontTitleRuns != nil : book.cover?.backTextRuns != nil
             caption(front ? tr("Cover Title") : tr("Back Cover Text"))
             EditorialTypographyControls(style: coverTextStyle(front ? \.title : \.body),
                                        inherited: defaultStyle.applying(front ? book.typography?.title : book.typography?.body),
                                        language: language, sampleText: coverEditorialValue(side).wrappedValue,
-                                       defaultInk: front ? style.titleInk : style.ink, palette: palette)
+                                       defaultInk: front ? style.titleInk : style.ink, palette: palette,
+                                       inlineAdapter: inlineFormatAdapter(for: target),
+                                       onBlockAttributeCleared: { clearInlineRuns(for: target, $0) },
+                                       onBlockReset: hasRuns ? { setRuns(nil, for: target) } : nil)
                 .id(side)
             let face = BookCoverGeometry(book: book, front: front)
             if let frame = face.titleFrame, !EditorialTypesetter.fits(face.title, in: frame) {
@@ -549,25 +548,44 @@ extension EditorView {
 
     func headingFormat(_ leaf: BookPage, palette: [UInt32]) -> some View {
         let style = book.editorialStyle
+        let target = TextEditSession.Target.heading(pageID: leaf.id)
         return VStack(alignment: .leading, spacing: 10) {
             caption(tr("Heading"))
-            TextField(tr("Page Heading", key: "inspector.page_heading"), text: Binding(
-                get: { book.pages.first { $0.id == leaf.id }?.heading ?? "" },
-                set: { value in
-                    guard let index = book.pages.firstIndex(where: { $0.id == leaf.id }) else { return }
-                    book.pages[index].heading = value.isEmpty ? nil : value
-                }
-            ))
-            .textFieldStyle(.roundedBorder)
-            .focused($headingFocused)
-            .checksSpelling()
+            TextField(tr("Page Heading", key: "inspector.page_heading"), text: pageEditorialText(.title, on: leaf.id))
+                .textFieldStyle(.roundedBorder)
+                .focused($headingFocused)
+                .checksSpelling()
             EditorialTypographyControls(style: pageTextStyle(\.title, on: leaf.id),
                                        inherited: style.defaultTitleStyle(mixed: leaf.effectiveLayout == .mixed)
                                            .applying(book.typography?.title),
                                        language: language, sampleText: leaf.heading ?? "",
                                        defaultInk: leaf.arrangement == .textOverPhoto ? style.overlayTitleInk : style.titleInk,
-                                       palette: palette)
+                                       palette: palette,
+                                       inlineAdapter: inlineFormatAdapter(for: target),
+                                       onBlockAttributeCleared: { clearInlineRuns(for: target, $0) },
+                                       onBlockReset: leaf.headingRuns == nil ? nil : { setRuns(nil, for: target) })
                 .id(leaf.id)
+        }
+    }
+
+    func storyFormat(_ leaf: BookPage, palette: [UInt32]) -> some View {
+        let style = book.editorialStyle
+        let target = TextEditSession.Target.story(pageID: leaf.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            caption(tr("Story"))
+            EditorialTypographyControls(style: pageTextStyle(\.body, on: leaf.id),
+                                       inherited: style.defaultBodyStyle.applying(book.typography?.body),
+                                       language: language, sampleText: leaf.text,
+                                       defaultInk: leaf.arrangement == .textOverPhoto ? style.overlayInk : style.ink,
+                                       palette: palette,
+                                       inlineAdapter: inlineFormatAdapter(for: target),
+                                       onBlockAttributeCleared: { clearInlineRuns(for: target, $0) },
+                                       onBlockReset: leaf.storyRuns == nil ? nil : { setRuns(nil, for: target) })
+                .id(leaf.id)
+            let blocks = pageComposition(leaf).storyDrawingBlocks(page: leaf, book: book)
+            if blocks.contains(where: { !EditorialTypesetter.fits($0.text, in: $0.frame) }) {
+                typeOverflow(tr("Some lines exceed the text frame."))
+            }
         }
     }
 

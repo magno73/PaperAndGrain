@@ -103,7 +103,8 @@ extension EditorView {
         selectCanvasPhoto(photoID, in: current)
         editorInput.target = .canvas
         textEditSession = TextEditSession(target: .caption(photoID: photoID),
-                                          initialText: indexedPhoto(photoID)?.caption ?? "")
+                                          initialText: indexedPhoto(photoID)?.caption ?? "",
+                                          initialRuns: nil)
         inlineEditClickPoint = nil
         editingEditorial = .caption(page: current.id, photo: photoID)
     }

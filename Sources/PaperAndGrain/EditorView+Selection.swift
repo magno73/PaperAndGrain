@@ -203,29 +203,38 @@ extension EditorView {
         selectTextBox(id, in: leaf)
         writing = false
         writingBox = false
-        let initial = book.pages.first { $0.id == leaf.id }?.textBoxes?.first { $0.id == id }?.text ?? ""
-        textEditSession = TextEditSession(target: .box(pageID: leaf.id, boxID: id), initialText: initial)
+        let box = book.pages.first { $0.id == leaf.id }?.textBoxes?.first { $0.id == id }
+        let target = TextEditSession.Target.box(pageID: leaf.id, boxID: id)
+        textEditSession = TextEditSession(target: target, initialText: box?.text ?? "", initialRuns: box?.textRuns)
+        inlineTextState.begin(target)
         inlineEditClickPoint = point
         inlineEditingBox = id
     }
 
     func beginEditorialEditing(_ object: EditorialObject, on leaf: BookPage? = nil, at point: CGPoint? = nil) {
         selectEditorial(object, on: leaf)
+        let target: TextEditSession.Target
         switch object {
         case let .page(pageID, role):
             let current = book.pages.first { $0.id == pageID }
-            let target: TextEditSession.Target = role == .title ? .heading(pageID: pageID) : .story(pageID: pageID)
+            target = role == .title ? .heading(pageID: pageID) : .story(pageID: pageID)
             let initial = role == .title ? (current?.heading ?? "") : (current?.text ?? "")
-            textEditSession = TextEditSession(target: target, initialText: initial)
+            let runs = role == .title ? current?.headingRuns : current?.storyRuns
+            textEditSession = TextEditSession(target: target, initialText: initial, initialRuns: runs)
         case let .cover(side):
+            target = .cover(side)
             let initial = side == .front ? (book.cover?.title ?? book.title) : (book.cover?.backText ?? "")
-            textEditSession = TextEditSession(target: .cover(side), initialText: initial)
+            let runs = side == .front ? book.cover?.frontTitleRuns : book.cover?.backTextRuns
+            textEditSession = TextEditSession(target: target, initialText: initial, initialRuns: runs)
         case let .caption(_, photoID):
-            textEditSession = TextEditSession(target: .caption(photoID: photoID),
-                                              initialText: indexedPhoto(photoID)?.caption ?? "")
+            target = .caption(photoID: photoID)
+            textEditSession = TextEditSession(target: target,
+                                              initialText: indexedPhoto(photoID)?.caption ?? "",
+                                              initialRuns: nil)
         case .storyGroup:
             return
         }
+        inlineTextState.begin(target)
         inlineEditClickPoint = point
         editingEditorial = object
     }
@@ -258,30 +267,40 @@ extension EditorView {
         }
     }
 
-    func currentText(for target: TextEditSession.Target) -> String? {
+    func currentTextAndRuns(for target: TextEditSession.Target) -> (text: String, runs: [EditorialTextRun]?)? {
         switch target {
         case let .box(pageID, boxID):
-            return book.pages.first { $0.id == pageID }?.textBoxes?.first { $0.id == boxID }?.text
+            guard let box = book.pages.first(where: { $0.id == pageID })?.textBoxes?.first(where: { $0.id == boxID })
+            else { return nil }
+            return (box.text, box.textRuns)
         case let .heading(pageID):
-            return book.pages.first { $0.id == pageID }.map { $0.heading ?? "" }
+            guard let leaf = book.pages.first(where: { $0.id == pageID }) else { return nil }
+            return (leaf.heading ?? "", leaf.headingRuns)
         case let .story(pageID):
-            return book.pages.first { $0.id == pageID }?.text
+            guard let leaf = book.pages.first(where: { $0.id == pageID }) else { return nil }
+            return (leaf.text, leaf.storyRuns)
         case let .caption(photoID):
-            return indexedPhoto(photoID).map { $0.caption ?? "" }
+            guard let photo = indexedPhoto(photoID) else { return nil }
+            return (photo.caption ?? "", nil)
         case let .cover(side):
-            return side == .front ? (book.cover?.title ?? book.title) : (book.cover?.backText ?? "")
+            let text = side == .front ? (book.cover?.title ?? book.title) : (book.cover?.backText ?? "")
+            let runs = side == .front ? book.cover?.frontTitleRuns : book.cover?.backTextRuns
+            return (text, runs)
         }
     }
 
     func endInlineTextEditing() {
         if let session = textEditSession {
             textEditSession = nil
-            if let current = currentText(for: session.target), current != session.initialText, let undoManager {
+            if let current = currentTextAndRuns(for: session.target),
+               (current.text != session.initialText || current.runs != session.initialRuns),
+               let undoManager {
                 undoTarget.registerTextEdit(undoManager, binding: $book, bookID: book.id,
                                             target: session.target, previous: session.initialText,
-                                            name: tr("Edit Text"))
+                                            previousRuns: session.initialRuns, name: tr("Edit Text"))
             }
         }
+        inlineTextState.reset()
         inlineEditClickPoint = nil
         if inlineEditingBox != nil || inlineBoxFocus != nil {
             inlineEditingBox = nil

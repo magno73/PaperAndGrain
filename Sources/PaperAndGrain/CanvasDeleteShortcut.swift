@@ -27,6 +27,8 @@ struct CanvasDeleteShortcut: NSViewRepresentable {
     var onSelectAll: () -> Bool = { false }
     /// Return / Enter on a selected text box, story or cover text enters inline editing.
     var onBeginTextEditing: () -> Bool = { false }
+    /// ⌘B / ⌘I / ⌘U on a selected text box, heading, story or cover text outside inline editing.
+    var onToggleTextStyle: (InlineStyleToggle) -> Bool = { _ in false }
     /// Whether a press here may start a selection rectangle (blank paper of a page).
     var canBeginMarquee: (CGPoint) -> Bool = { _ in false }
     /// The selection rectangle from its origin to the pointer; `ended` on release.
@@ -57,6 +59,7 @@ struct CanvasDeleteShortcut: NSViewRepresentable {
         anchor.onTurnPage = onTurnPage
         anchor.onSelectAll = onSelectAll
         anchor.onBeginTextEditing = onBeginTextEditing
+        anchor.onToggleTextStyle = onToggleTextStyle
         anchor.canBeginMarquee = canBeginMarquee
         anchor.onMarquee = onMarquee
         anchor.editResponder.commands = edit
@@ -100,6 +103,17 @@ struct CanvasDeleteShortcut: NSViewRepresentable {
             && modifiers.intersection([.command, .control, .option, .shift]).isEmpty
     }
 
+    nonisolated static func styleToggleKey(_ characters: String?, modifiers: NSEvent.ModifierFlags,
+                                           isRepeat: Bool) -> InlineStyleToggle? {
+        guard !isRepeat, modifiers.intersection([.command, .control, .option, .shift]) == .command else { return nil }
+        switch characters?.lowercased() {
+        case "b": return .bold
+        case "i": return .italic
+        case "u": return .underline
+        default: return nil
+        }
+    }
+
     /// ⇧ or ⌘ held with a click adds the object to the selection or removes it.
     nonisolated static func extendsSelection(_ modifiers: NSEvent.ModifierFlags) -> Bool {
         !modifiers.isDisjoint(with: [.shift, .command])
@@ -130,6 +144,7 @@ struct CanvasDeleteShortcut: NSViewRepresentable {
         var onClick: (CGPoint, NSEvent.ModifierFlags) -> Void = { _, _ in }
         var onSelectAll: () -> Bool = { false }
         var onBeginTextEditing: () -> Bool = { false }
+        var onToggleTextStyle: (InlineStyleToggle) -> Bool = { _ in false }
         var canBeginMarquee: (CGPoint) -> Bool = { _ in false }
         var onMarquee: (CGPoint, CGPoint, Bool) -> Void = { _, _, _ in }
         private var marqueeOrigin: CGPoint?
@@ -252,6 +267,10 @@ struct CanvasDeleteShortcut: NSViewRepresentable {
             }
             if CanvasDeleteShortcut.isEditTextKey(event.keyCode, modifiers: event.modifierFlags, isRepeat: event.isARepeat) {
                 return onBeginTextEditing() ? nil : event
+            }
+            if let toggle = CanvasDeleteShortcut.styleToggleKey(event.charactersIgnoringModifiers,
+                                                                modifiers: event.modifierFlags, isRepeat: event.isARepeat) {
+                return onToggleTextStyle(toggle) ? nil : event
             }
             if let offset = CanvasDeleteShortcut.nudgeOffset(event.keyCode, modifiers: event.modifierFlags) {
                 return onNudge(offset) ? nil : event

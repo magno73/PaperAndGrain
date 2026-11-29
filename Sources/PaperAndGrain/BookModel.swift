@@ -78,6 +78,9 @@ struct BookPage: Identifiable, Hashable, Sendable {
     var titleFrame: PageRect? = nil
     var storyFrame: PageRect? = nil
     var storyBackdropFrames: [PageRect]? = nil
+    /// Character-level inline formatting runs for heading and story; absent in older books.
+    var headingRuns: [EditorialTextRun]? = nil
+    var storyRuns: [EditorialTextRun]? = nil
     /// The settings of a map page (`PageArrangement.map`, `.mapAboveText`); absent in older books.
     var map: PageMap? = nil
 

@@ -7,6 +7,8 @@ struct EditorialFontBrowser: View, Localizing {
     let inherited: String?
     let sampleText: String
     let language: String
+    /// Called immediately when the author picks a family or face, for Keynote-style live font updates.
+    var onPreview: ((String?) -> Void)? = nil
     let onSelect: (String?) -> Void
 
     @AppStorage("editorial.fontFavorites") private var favoriteNames = ""
@@ -119,7 +121,10 @@ struct EditorialFontBrowser: View, Localizing {
             } else if let family {
                 HStack(spacing: 0) {
                     optionList(tr("Family"), options: options, selectedID: family.id) { option in
-                        row(option.id, active: option.id == family.id) { selectFamily(option) }
+                        row(option.id, active: option.id == family.id) {
+                            selectFamily(option)
+                            if let preferred = option.preferredFace { onPreview?(preferred.id) }
+                        }
                     }
                     .frame(width: 179)
                     Divider()
@@ -127,7 +132,9 @@ struct EditorialFontBrowser: View, Localizing {
                         row(option.style, active: option.id == face?.id, accessory: option.id == selected ? "checkmark" : nil) {
                             familyID = family.id
                             faceID = option.id
+                            onPreview?(option.id)
                         }
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { apply(option) })
                         .help(option.name)
                         .accessibilityValue(option.id == selected ? tr("Applied") : "")
                     }

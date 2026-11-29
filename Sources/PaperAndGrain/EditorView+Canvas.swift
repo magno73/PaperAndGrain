@@ -722,7 +722,9 @@ extension EditorView {
                                                   width: block.frame.width, overPhoto: overPhoto, placeholder: label)
         let object = EditorialObject.page(leaf.id, block.role)
         let overflows = block.text.length > 0 && !EditorialTypesetter.fits(block.text, in: block.frame)
+        let target: TextEditSession.Target = title ? .heading(pageID: leaf.id) : .story(pageID: leaf.id)
         return editableEditorialObject(object, content: block.text, value: pageEditorialText(block.role, on: leaf.id),
+                                       runs: pageEditorialRuns(block.role, on: leaf.id), editTarget: target,
                                        textStyle: textStyle, label: label,
                                        frame: scaled(block.frame, by: scale),
                                        editingFrame: scaled(editRect, by: scale),
@@ -738,7 +740,9 @@ extension EditorView {
     }
 
     @ViewBuilder func editableEditorialObject(
-        _ object: EditorialObject, content: NSAttributedString, value: Binding<String>, textStyle: CanvasTextStyle,
+        _ object: EditorialObject, content: NSAttributedString, value: Binding<String>,
+        runs: Binding<[EditorialTextRun]?>, editTarget: TextEditSession.Target,
+        textStyle: CanvasTextStyle,
         label: String, frame: CGRect, editingFrame: CGRect? = nil, bounds: CGRect, scale: CGFloat, targets: [CGRect],
         moveSpace: CoordinateSpace = .global, overflows: Bool = false,
         onExpandOverflow: (() -> Void)? = nil, groupMember: Bool = false,
@@ -756,8 +760,10 @@ extension EditorView {
                                     overflows: overflows, overflowHelp: expandHelp,
                                     onExpandOverflow: onExpandOverflow,
                                     onResize: { nextFrame, _ in onChange(nextFrame) }) { _ in
-                CanvasTextEditor(text: value, style: textStyle, scale: scale,
-                                 accessibilityLabel: label, initialClickPoint: inlineEditClickPoint,
+                CanvasTextEditor(text: value, runs: runs, style: textStyle, scale: scale,
+                                 accessibilityLabel: label, editingState: inlineTextState, target: editTarget,
+                                 initialClickPoint: inlineEditClickPoint,
+                                 onToggleStyle: { toggleInlineStyle($0, for: editTarget) },
                                  onExit: endInlineTextEditing)
             }
             .zIndex(1)
@@ -800,6 +806,7 @@ extension EditorView {
         if inlineEditingBox == box.id && leaf.id == page?.id {
             let textStyle = CanvasTextStyle.textBox(box, book: book, placeholder: label)
             let clickInText = inlineEditClickPoint.map { CGPoint(x: max(0, $0.x - inset), y: max(0, $0.y - inset)) }
+            let editTarget = TextEditSession.Target.box(pageID: leaf.id, boxID: box.id)
             CanvasEditableTextFrame(frame: frame, bounds: bounds,
                                     minimumSize: CGSize(width: 88 * scale, height: 40 * scale),
                                     alignmentTargets: alignmentTargets, moveSpace: .named(leaf.id),
@@ -809,8 +816,11 @@ extension EditorView {
                 updateTextBoxFrame(box.id, on: leaf.id, to: PageRect(nextFrame, in: bounds),
                                    heightChanged: heightChanged)
             }) { _ in
-                CanvasTextEditor(text: textInBox(box.id, on: leaf.id), style: textStyle, scale: scale,
-                                 accessibilityLabel: tr("Text Box on Page"), initialClickPoint: clickInText,
+                CanvasTextEditor(text: textInBox(box.id, on: leaf.id), runs: boxTextRuns(box.id, on: leaf.id),
+                                 style: textStyle, scale: scale,
+                                 accessibilityLabel: tr("Text Box on Page"), editingState: inlineTextState,
+                                 target: editTarget, initialClickPoint: clickInText,
+                                 onToggleStyle: { toggleInlineStyle($0, for: editTarget) },
                                  onContentHeightChange: { height in
                     autoGrowTextBox(box.id, on: leaf.id, requiredContentHeight: height, bounds: pageBounds)
                 }, onExit: endInlineTextEditing)

@@ -106,6 +106,7 @@ extension EditorView {
         let overflows = geometry.title.length > 0
             && (geometry.titleFrame.map { !EditorialTypesetter.fits(geometry.title, in: $0) } ?? false)
         return editableEditorialObject(.cover(side), content: geometry.title, value: value,
+                                       runs: coverEditorialRuns(side), editTarget: .cover(side),
                                        textStyle: textStyle, label: label,
                                        frame: frame, bounds: bounds, scale: scale,
                                        targets: [scaled(geometry.photoFrame.intersection(geometry.bounds), by: scale)],
@@ -120,18 +121,12 @@ extension EditorView {
         VStack(alignment: .leading, spacing: 12) {
             caption(coverName(side))
             if side == .front {
-                TextField(tr("Cover Title"), text: Binding(
-                    get: { book.cover?.title ?? book.title },
-                    set: { value in changeCover { $0.title = value } }
-                ))
+                TextField(tr("Cover Title"), text: coverEditorialValue(.front))
                 .textFieldStyle(.roundedBorder)
                 .focused($writing)
                 .checksSpelling()
             } else {
-                TextEditor(text: Binding(
-                    get: { book.cover?.backText ?? "" },
-                    set: { value in changeCover { $0.backText = value.isEmpty ? nil : value } }
-                ))
+                TextEditor(text: coverEditorialValue(.back))
                 .font(.system(size: 14, design: .serif))
                 .scrollContentBackground(.hidden)
                 .focused($writing)
@@ -283,8 +278,27 @@ extension EditorView {
             get: { side == .front ? book.cover?.title ?? book.title : book.cover?.backText ?? "" },
             set: { value in
                 changeCover {
-                    if side == .front { $0.title = value }
-                    else { $0.backText = value.isEmpty ? nil : value }
+                    if side == .front {
+                        let old = $0.title
+                        $0.title = value
+                        $0.frontTitleRuns = EditorialRichText.adjusted($0.frontTitleRuns, from: old, to: value)
+                    } else {
+                        let old = $0.backText ?? ""
+                        $0.backText = value.isEmpty ? nil : value
+                        $0.backTextRuns = EditorialRichText.adjusted($0.backTextRuns, from: old, to: value)
+                    }
+                }
+            }
+        )
+    }
+
+    func coverEditorialRuns(_ side: CoverSide) -> Binding<[EditorialTextRun]?> {
+        Binding(
+            get: { side == .front ? book.cover?.frontTitleRuns : book.cover?.backTextRuns },
+            set: { value in
+                changeCover {
+                    if side == .front { $0.frontTitleRuns = value }
+                    else { $0.backTextRuns = value }
                 }
             }
         )

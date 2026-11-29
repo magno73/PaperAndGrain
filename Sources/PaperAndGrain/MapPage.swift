@@ -74,7 +74,7 @@ extension BookPage {
 extension BookPage: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, layout, photoIDs, text, framing, textPlacement, heading, photoPlacements, textBoxes, arrangement
-        case typography, layerOrder, titleFrame, storyFrame, storyBackdropFrames, map
+        case typography, layerOrder, titleFrame, storyFrame, storyBackdropFrames, headingRuns, storyRuns, map
     }
 
     init(from decoder: Decoder) throws {
@@ -95,6 +95,8 @@ extension BookPage: Codable {
         titleFrame = try values.decodeIfPresent(PageRect.self, forKey: .titleFrame)
         storyFrame = try values.decodeIfPresent(PageRect.self, forKey: .storyFrame)
         storyBackdropFrames = try values.decodeIfPresent([PageRect].self, forKey: .storyBackdropFrames)
+        headingRuns = try values.decodeIfPresent([EditorialTextRun].self, forKey: .headingRuns)
+        storyRuns = try values.decodeIfPresent([EditorialTextRun].self, forKey: .storyRuns)
         map = try values.decodeIfPresent(PageMap.self, forKey: .map)
         // A saved map page: text only with a map. The command line may also name the map templates directly.
         if var saved = map, arrangement == .textOnly || arrangement?.isMap == true {
@@ -133,6 +135,8 @@ extension BookPage: Codable {
         try values.encodeIfPresent(titleFrame, forKey: .titleFrame)
         try values.encodeIfPresent(storyFrame, forKey: .storyFrame)
         try values.encodeIfPresent(storyBackdropFrames, forKey: .storyBackdropFrames)
+        try values.encodeIfPresent(headingRuns, forKey: .headingRuns)
+        try values.encodeIfPresent(storyRuns, forKey: .storyRuns)
         try values.encodeIfPresent(map, forKey: .map)
     }
 }

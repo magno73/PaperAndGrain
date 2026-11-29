@@ -117,16 +117,17 @@ Each template sets paper color, typefaces, margins, the automatic gallery, text-
 
 ## Formatting text
 
-Select a heading, story or text box and the **Text** tab opens, like Keynote's Format panel:
+Select a heading, story or text box and the **Text** tab opens, like Keynote's Format panel. Select words inside a text frame to format only that selection (a **Selected Text** banner appears in the inspector):
 
-- **Font:** choose a family and style from the fonts installed on your Mac, with a live preview. Favorites and recent fonts are kept.
+- **Font:** choose a family and style from the fonts installed on your Mac, with a live preview on click. Favorites and recent fonts are kept.
+- **Style:** **Bold** (⌘B), **Italic** (⌘I), **Underline** (⌘U) and **Strikethrough** buttons, for the whole block or the selected text.
 - **Size:** −, + or type the size in points.
 - **Color:** the template's swatches or any color.
-- **Alignment** and **Line Spacing.**
+- **Alignment**, **Line Spacing** and **Character Spacing.**
 - **Box:** a text box can have no background, the paper color or any color, and a border from 0.5 to 12 pt in any color.
-- **Reset to Template Style** removes local changes. **Arrange** brings the object to the front or sends it to the back.
+- **Reset Selection Style** clears overrides on the highlighted text; **Reset to Template Style** removes local changes on the whole block. **Arrange** brings the object to the front or sends it to the back.
 
-Select the cover title or the back cover text to format it in the same tab. Book-wide defaults for headings, body text and captions are in **Book & Print › Book Typography**; captions have one style for the whole book. The editor, thumbnails and PDF share the same Core Text layout, so what you see is what prints.
+Select the cover title or the back cover text to format it in the same tab. Drag the border of an active text frame to move it without leaving edit mode. Book-wide defaults for headings, body text and captions are in **Book & Print › Book Typography**; captions have one style for the whole book. The editor, thumbnails and PDF share the same Core Text layout, so what you see is what prints.
 
 ## Photo adjustments and film looks
 

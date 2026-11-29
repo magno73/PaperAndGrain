@@ -36,6 +36,8 @@ struct CanvasClipboard: Codable, Equatable, Sendable {
         var heading: String?
         var text: String
         var typography: EditorialTypography?
+        var headingRuns: [EditorialTextRun]? = nil
+        var storyRuns: [EditorialTextRun]? = nil
         /// The heading's and the story's frames as drawn, and the backdrop behind them.
         var titleFrame: CGRect?
         var bodyFrame: CGRect?
@@ -90,6 +92,7 @@ struct CanvasClipboard: Codable, Equatable, Sendable {
                 let backings = composition.storyBackgroundFrames(page: page, blocks: blocks)
                 objects.append(.story(Story(
                     heading: page.heading, text: page.text, typography: page.typography,
+                    headingRuns: page.headingRuns, storyRuns: page.storyRuns,
                     titleFrame: blocks.first { $0.role == .title && !$0.frame.isEmpty }?.frame,
                     bodyFrame: blocks.first { $0.role == .body && !$0.frame.isEmpty }?.frame,
                     backdropFrames: backings.isEmpty ? nil : backings, extent: extent)))
@@ -165,6 +168,8 @@ struct CanvasClipboard: Codable, Equatable, Sendable {
                     result.heading = story.heading
                     result.text = story.text
                     result.typography = story.typography
+                    result.headingRuns = story.headingRuns
+                    result.storyRuns = story.storyRuns
                     result.titleFrame = story.titleFrame.map { PageRect(inside($0), in: bounds).clamped }
                     result.storyFrame = story.bodyFrame.map { PageRect(inside($0), in: bounds).clamped }
                     result.storyBackdropFrames = story.backdropFrames.map { $0.map { PageRect(inside($0), in: bounds) } }
@@ -173,6 +178,15 @@ struct CanvasClipboard: Codable, Equatable, Sendable {
                     var box = PageTextBox(text: story.plainText,
                                           frame: PageRect(inside(story.extent.offsetBy(dx: shift, dy: shift)), in: bounds).clamped)
                     box.typography = story.typography?.body
+                    let headingTrim = story.heading?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if headingTrim.isEmpty {
+                        box.textRuns = story.storyRuns
+                    } else if let storyRuns = story.storyRuns, !story.text.isEmpty {
+                        let offset = (headingTrim as NSString).length + 2
+                        box.textRuns = storyRuns.map {
+                            EditorialTextRun(location: $0.location + offset, length: $0.length, style: $0.style)
+                        }
+                    }
                     result.textBoxes = (result.textBoxes ?? []) + [box]
                     layers.append(.textBox(box.id))
                 }
@@ -323,6 +337,8 @@ extension BookPage {
             case .story:
                 heading = nil
                 text = ""
+                headingRuns = nil
+                storyRuns = nil
                 titleFrame = nil
                 storyFrame = nil
                 storyBackdropFrames = nil

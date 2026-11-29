@@ -2459,6 +2459,24 @@
         }
       }
     },
+    "Bold": {
+      "comment": "Text style toggle button in the Text inspector.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bold"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grassetto"
+          }
+        }
+      }
+    },
     "Book": {
       "extractionState": "manual",
       "localizations": {
@@ -3160,6 +3178,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cambia…"
+          }
+        }
+      }
+    },
+    "Character Spacing": {
+      "comment": "Tracking slider in the Text inspector.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Character Spacing"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spaziatura caratteri"
           }
         }
       }
@@ -6867,6 +6903,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Segnalazioni"
+          }
+        }
+      }
+    },
+    "Italic": {
+      "comment": "Text style toggle button in the Text inspector.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Italic"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corsivo"
           }
         }
       }
@@ -10599,6 +10653,24 @@
         }
       }
     },
+    "Reset Selection Style": {
+      "comment": "Resets inline character overrides on the currently selected text range.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Selection Style"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina stile selezione"
+          }
+        }
+      }
+    },
     "Reset Text Placement": {
       "extractionState": "manual",
       "localizations": {
@@ -10646,6 +10718,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ripristina posizione automatica delle foto"
+          }
+        }
+      }
+    },
+    "Reset the selected text to the block’s style": {
+      "comment": "Tooltip for clearing inline formatting on the selected text range.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset the selected text to the block’s style"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina il testo selezionato allo stile del blocco"
           }
         }
       }
@@ -11073,6 +11163,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seleziona gli scatti da impaginare."
+          }
+        }
+      }
+    },
+    "Selected Text": {
+      "comment": "Scope badge in the Text inspector when formatting a highlighted text range.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected Text"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testo selezionato"
           }
         }
       }
@@ -11950,6 +12058,24 @@
         }
       }
     },
+    "Strikethrough": {
+      "comment": "Text style toggle button in the Text inspector.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strikethrough"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barrato"
+          }
+        }
+      }
+    },
     "Studio": {
       "extractionState": "manual",
       "localizations": {
@@ -12516,19 +12642,19 @@
         }
       }
     },
-    "The **Text** tab of the inspector sets font, size, color, alignment, line spacing, and the box background and border.": {
+    "The **Text** tab of the inspector sets font, **Bold** (⌘B), **Italic** (⌘I), **Underline** (⌘U), **Strikethrough**, size, color, alignment, line spacing, character spacing, and the box background and border. Select words inside a text frame to format only that selection.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The **Text** tab of the inspector sets font, size, color, alignment, line spacing, and the box background and border."
+            "value": "The **Text** tab of the inspector sets font, **Bold** (⌘B), **Italic** (⌘I), **Underline** (⌘U), **Strikethrough**, size, color, alignment, line spacing, character spacing, and the box background and border. Select words inside a text frame to format only that selection."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La scheda **Testo** dell’ispettore regola carattere, dimensione, colore, allineamento, interlinea, sfondo e bordo del box."
+            "value": "La scheda **Testo** dell’ispettore imposta font, **Grassetto** (⌘B), **Corsivo** (⌘I), **Sottolineato** (⌘U), **Barrato**, dimensione, colore, allineamento, interlinea, spaziatura caratteri, sfondo e bordo del riquadro. Seleziona alcune parole nel riquadro per formattare solo quella selezione."
           }
         }
       }
@@ -13545,6 +13671,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "standard americano"
+          }
+        }
+      }
+    },
+    "Underline": {
+      "comment": "Text style toggle button in the Text inspector.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Underline"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sottolineato"
           }
         }
       }
@@ -15022,6 +15166,60 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra la fototeca"
+          }
+        }
+      }
+    },
+    "typography.clear_selection": {
+      "comment": "Compact button in the Selected Text banner to clear inline formatting on the selection.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina"
+          }
+        }
+      }
+    },
+    "typography.color": {
+      "comment": "Row label for the text color swatches in the Text inspector.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colore"
+          }
+        }
+      }
+    },
+    "typography.mixed": {
+      "comment": "Displayed in the font chooser when the selected text spans multiple fonts.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixed"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misto"
           }
         }
       }

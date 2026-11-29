@@ -297,9 +297,12 @@ struct EditorialStyle {
     }
 
     func typography(_ text: String, heading: String?, mixed: Bool,
-                    titleStyle: EditorialTextStyle? = nil, bodyStyle: EditorialTextStyle? = nil, overPhoto: Bool = false) -> NSAttributedString {
+                    titleStyle: EditorialTextStyle? = nil, bodyStyle: EditorialTextStyle? = nil,
+                    overPhoto: Bool = false,
+                    titleRuns: [EditorialTextRun]? = nil, bodyRuns: [EditorialTextRun]? = nil) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        let title = heading?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawHeading = heading ?? ""
+        let title = rawHeading.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty {
             let titleParagraph = NSMutableParagraphStyle()
             switch identity {
@@ -311,10 +314,31 @@ struct EditorialStyle {
             }
             titleParagraph.lineSpacing = 1
             if let alignment = titleStyle?.alignment { titleParagraph.alignment = alignment.paragraphAlignment }
+            let defaultTitleSize = titleSize * (mixed ? mixedTitleScale : 1)
+            let defaultTitleColor = overPhoto ? overlayTitleInk : titleInk
+            let defaultTitleTracking = titleTracking * (mixed ? mixedTitleScale : 1)
+            let titleStart = result.length
             result.append(NSAttributedString(string: text.isEmpty ? title : title + "\n", attributes: attributes(
-                font: titleFont, override: titleStyle, size: titleSize * (mixed ? mixedTitleScale : 1), color: overPhoto ? overlayTitleInk : titleInk, paragraph: titleParagraph,
-                tracking: titleTracking * (mixed ? mixedTitleScale : 1)
+                font: titleFont, override: titleStyle, size: defaultTitleSize, color: defaultTitleColor,
+                paragraph: titleParagraph, tracking: defaultTitleTracking
             )))
+            if let titleRuns, !titleRuns.isEmpty {
+                let leadingTrim = (rawHeading as NSString).range(of: title).location
+                let shifted = leadingTrim > 0 && leadingTrim != NSNotFound
+                    ? titleRuns.map { EditorialTextRun(location: $0.location - leadingTrim, length: $0.length, style: $0.style) }
+                    : titleRuns
+                let resolvedFont = titleStyle?.fontName.flatMap { NSFont(name: $0, size: 12)?.fontName } ?? titleFont
+                EditorialRichText.applyRuns(
+                    shifted, to: result, offset: titleStart, textLength: (title as NSString).length,
+                    baseFont: resolvedFont,
+                    baseSize: titleStyle?.normalizedSize ?? defaultTitleSize,
+                    baseColor: titleStyle?.color ?? defaultTitleColor,
+                    baseBold: titleStyle?.bold, baseItalic: titleStyle?.italic,
+                    baseUnderline: titleStyle?.underline, baseStrikethrough: titleStyle?.strikethrough,
+                    baseTracking: titleStyle?.normalizedTracking ?? defaultTitleTracking,
+                    scale: 1, useCoreTextKeys: true
+                )
+            }
         }
         let paragraph = NSMutableParagraphStyle()
         if let alignment = bodyStyle?.alignment { paragraph.alignment = alignment.paragraphAlignment }
@@ -322,9 +346,24 @@ struct EditorialStyle {
             paragraph.lineSpacing = bodyFont == "HelveticaNeue" ? 3.2 : 3.8
             paragraph.paragraphSpacing = 6
         }
+        let bodyStart = result.length
+        let defaultBodyColor = overPhoto ? overlayInk : ink
         result.append(NSAttributedString(string: text, attributes: attributes(
-            font: bodyFont, override: bodyStyle, size: bodySize, color: overPhoto ? overlayInk : ink, paragraph: paragraph
+            font: bodyFont, override: bodyStyle, size: bodySize, color: defaultBodyColor, paragraph: paragraph
         )))
+        if let bodyRuns, !bodyRuns.isEmpty, !text.isEmpty {
+            let resolvedFont = bodyStyle?.fontName.flatMap { NSFont(name: $0, size: 12)?.fontName } ?? bodyFont
+            EditorialRichText.applyRuns(
+                bodyRuns, to: result, offset: bodyStart, textLength: (text as NSString).length,
+                baseFont: resolvedFont,
+                baseSize: bodyStyle?.normalizedSize ?? bodySize,
+                baseColor: bodyStyle?.color ?? defaultBodyColor,
+                baseBold: bodyStyle?.bold, baseItalic: bodyStyle?.italic,
+                baseUnderline: bodyStyle?.underline, baseStrikethrough: bodyStyle?.strikethrough,
+                baseTracking: bodyStyle?.normalizedTracking ?? 0,
+                scale: 1, useCoreTextKeys: true
+            )
+        }
         return result
     }
 
@@ -348,18 +387,30 @@ struct EditorialStyle {
         let pointSize = override?.normalizedSize ?? size
         let available = override?.fontName.flatMap { NSFont(name: $0, size: pointSize) }
         let name = available?.fontName ?? font
+        let resolvedFont = EditorialRichText.resolveFont(name: name, size: CGFloat(pointSize),
+                                                         bold: override?.bold, italic: override?.italic)
         var paragraphStyle = paragraph
         if let multiple = override?.normalizedLineSpacing,
            let adjusted = paragraph.mutableCopy() as? NSMutableParagraphStyle {
             adjusted.lineHeightMultiple = multiple
             paragraphStyle = adjusted
         }
-        return [
-            NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(name as CFString, pointSize, nil),
+        var attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): resolvedFont.font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): Self.color(override?.color ?? color),
-            NSAttributedString.Key(kCTKernAttributeName as String): tracking,
+            NSAttributedString.Key(kCTKernAttributeName as String): override?.normalizedTracking ?? tracking,
             .paragraphStyle: paragraphStyle,
         ]
+        if resolvedFont.syntheticOblique {
+            attrs[.obliqueness] = NSNumber(value: 0.18)
+        }
+        if override?.underline == true {
+            attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
+        if override?.strikethrough == true {
+            attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+        }
+        return attrs
     }
 }
 
