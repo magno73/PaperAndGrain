@@ -2,6 +2,23 @@
 
 User-visible changes in each version of Paper & Grain, newest first. What has been tested, and what has not, is in [docs/status.md](docs/status.md).
 
+## 0.11.1 · 2026-11-29
+
+Second public beta. Download the universal Mac app and its SHA-256 checksum below. This build is signed ad hoc and has no Apple notarization ticket; see [Download and try it](https://github.com/magno73/PaperAndGrain#download-and-try-it) for Gatekeeper instructions, or build from source. Start with **Open the Sample Book** to explore the editor with no Photos permissions.
+
+### Keynote-style rich text editing
+
+- **Inline WYSIWYG editing:** double-clicking at any word (or pressing Return on a selected text box, heading, story or cover text) opens an in-place AppKit rich text editor with exact Core Text typography, live resize handles, border-drag moving without leaving edit mode, vertical auto-grow on new boxes, a **+** overflow expand badge on fixed frames, plain-text paste inheriting the caret style, and single-step undo/redo covering both text and formatting runs.
+- **Bold, Italic, Underline, Strikethrough and Character Spacing:** added **B / I / U / S** controls (with **⌘B**, **⌘I**, **⌘U** shortcuts both inline and on selected text frames) and a **Character Spacing** tracking slider in the **Text** tab, with automatic synthetic oblique fallback for fonts without an italic variant.
+- **Per-selection formatting:** highlighting a word or phrase inside any text box, heading, story or cover face formats only that selection (indicated by a **Selected Text** banner with mixed-state display and **Reset Selection Style**), while keeping selection highlights visible while interacting with inspector controls. Inline formatting runs render identically on the canvas, thumbnails, **Browse the Book**, sRGB PDF and CMYK PDF (converting run colors through the output ICC profile), survive Cut/Copy/Paste, and are omitted from JSON when absent so older projects remain compatible.
+- **Faster Text inspector and font browser:** clicking a story selects the story controls directly in the **Text** tab; clicking a font family or style in the font browser previews it live on the canvas (double-click to close).
+
+### Reliability and performance
+
+- **Critical fixes:** eliminated an infinite gamut-estimation loop when a CMYK book has a missing photo, fixed an autosave generation race that could discard edits made mid-save, scoped **Book & Print** undo actions to the active book session, enforced read-only guards on newer-format books, and fixed flat cover export under non-zero bleeds.
+- **Hardening:** improved PDF/CMYK profile repair on corrupted copies, clamped extended-range sRGB colors from the color picker, tightened layout inset clamping and cover title bounds, fixed map label offscreen/waiting-photo edge cases, tolerated 1-second capture-date drift in folder relinking, refined spelling context formatting, and added CLI validation for `writerVersion` and map invariants.
+- **Performance:** parallelized film rendering across rows, deduplicated bundled ICC profile hashing, optimized inspector photo filtering and map caching, and expanded the test suite to 405 passing unit tests.
+
 ## 0.11.0 · 2026-11-28
 
 First public beta. Download the universal Mac app and its SHA-256 file below. This build is signed ad hoc and has no Apple notarization ticket. See [Download and first launch](https://github.com/magno73/PaperAndGrain#download) for Gatekeeper instructions. Automated tests ran on Apple silicon with macOS 27.0.1. Use Xcode 27.2 if building the `v0.11.0` tag from source. Testers can start with **Open the Sample Book**.

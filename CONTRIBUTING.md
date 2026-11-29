@@ -4,7 +4,7 @@ Thank you for helping. Paper & Grain is a native Mac app written in SwiftUI; it 
 
 ## Build and test
 
-You need Xcode 26 or later (the macOS 26 SDK). From the repository root:
+You need Xcode 26.6 or later (the macOS 26 SDK). From the repository root:
 
 ```sh
 swift build                    # compile
