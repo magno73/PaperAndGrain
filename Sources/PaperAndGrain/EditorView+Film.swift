@@ -172,6 +172,10 @@ extension EditorView {
     }
 
     func applyBuiltInLUT(_ look: BundledFilmLook, resources: URL) {
+        guard !actions.isReadOnly else {
+            lutImportError = tr("Couldn’t add this LUT to the project.")
+            return
+        }
         do {
             let filename = try BookStorage.importBuiltInLUT(look, resources: resources, in: directory)
             setFilm {
@@ -314,6 +318,7 @@ extension EditorView {
     }
 
     func importFilmLUT() {
+        guard !actions.isReadOnly else { return }
         let panel = NSOpenPanel()
         panel.title = tr("Import LUT")
         panel.message = tr("Choose a 3D .cube file or a Hald CLUT PNG.")

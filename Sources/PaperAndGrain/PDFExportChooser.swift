@@ -229,14 +229,11 @@ struct PDFExportChooser: View, Localizing {
 
     private func serviceOptions(_ plan: PrintPlan) -> some View {
         let interiorPages = BookPDF.interiorPageCount(book, plan: plan)
-        let flat = plan.coverKind(for: book) == .flat
         return VStack(alignment: .leading, spacing: 7) {
             if plan.size(for: book) == nil {
                 Text(tr("This product does not offer the book’s size. Choose one of its sizes in Book & Print: %@",
                         plan.profile.sizes(closestTo: book.format).map { $0.title(language) }.joined(separator: ", ")))
                     .fixedSize(horizontal: false, vertical: true)
-            } else if flat && book.cover == nil {
-                Text(tr("Add the cover in the Page inspector."))
             } else {
                 ForEach(plan.editableMeasures(for: book), id: \.self) { measure in
                     measureField(measure, plan: plan, interiorPages: interiorPages)
@@ -344,7 +341,6 @@ struct PDFExportChooser: View, Localizing {
         case .printPackage: return .printPackage
         case .bookProfile, .other:
             guard let plan, plan.size(for: book) != nil else { return nil }
-            if plan.coverKind(for: book) == .flat, book.cover == nil { return nil }
             guard plan.missingMeasures(for: book, interiorPages: BookPDF.interiorPageCount(book, plan: plan)).isEmpty
             else { return nil }
             return .service(plan)

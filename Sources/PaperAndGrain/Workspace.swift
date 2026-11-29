@@ -13,8 +13,14 @@ final class Workspace: ObservableObject {
     /// Nothing is saved to its package; a read-only location can still be copied with Save As.
     @Published private(set) var readOnlyReason: AppError?
     var isReadOnly: Bool { readOnlyReason != nil }
+    var isNewerFormat: Bool {
+        if case .newerFormat? = readOnlyReason { return true }
+        return false
+    }
     /// The manifest as it was last read or written, so unchanged books are never rewritten.
     private var lastSaved: Book?
+    private var saveGeneration: UInt64 = 0
+    private var lastSavedGeneration: UInt64 = 0
     /// The newest manifest revision this build reads. Raise it when a release adds data that older builds
     /// would drop: they then open the book read-only instead of rewriting it. Revision 2 adds map pages.
     nonisolated static let writerVersion = 2
@@ -194,6 +200,17 @@ final class Workspace: ObservableObject {
         DocumentLocation(id: book.id, directory: directory?.standardizedFileURL, session: documentSession)
     }
 
+    private func nextSaveGeneration() -> UInt64 {
+        saveGeneration &+= 1
+        return saveGeneration
+    }
+
+    private func recordSaved(_ snapshot: Book, generation: UInt64) {
+        guard generation > lastSavedGeneration else { return }
+        lastSaved = snapshot
+        lastSavedGeneration = generation
+    }
+
     func scheduleSave() {
         guard let directory, !isReadOnly else { return }
         let origin = documentLocation
@@ -208,6 +225,7 @@ final class Workspace: ObservableObject {
                 return
             }
             let identity = directoryIdentity
+            let generation = nextSaveGeneration()
             do {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                     saveQueue.async {
@@ -227,7 +245,7 @@ final class Workspace: ObservableObject {
                 return
             }
             guard documentLocation == origin else { return }
-            lastSaved = snapshot
+            recordSaved(snapshot, generation: generation)
             guard !Task.isCancelled else { return }
             saveTask = nil
         }
@@ -263,16 +281,18 @@ final class Workspace: ObservableObject {
         saveTask = nil
         for attempt in 0..<2 {
             guard let directory, !isReadOnly, book != lastSaved else { return true }
+            let origin = documentLocation
             let snapshot = book
             let identity = directoryIdentity
+            let generation = nextSaveGeneration()
             do {
                 try await onSaveQueue { try Self.writeManifest(snapshot, in: directory, identity: identity) }
-                if self.directory == directory { lastSaved = snapshot }
+                if documentLocation == origin { recordSaved(snapshot, generation: generation) }
                 return true
-            } catch AppError.bookMoved where attempt == 0 && relocate() {
+            } catch AppError.bookMoved where attempt == 0 && documentLocation == origin && relocate() {
                 continue
             } catch {
-                if self.directory == directory { reportSaveFailure(error) }
+                if documentLocation == origin { reportSaveFailure(error) }
                 return false
             }
         }
@@ -299,10 +319,11 @@ final class Workspace: ObservableObject {
         guard let directory else { return }
         let snapshot = book
         let identity = directoryIdentity
+        let generation = nextSaveGeneration()
         try saveQueue.sync {
             try Self.writeManifest(snapshot, in: directory, identity: identity)
         }
-        lastSaved = snapshot
+        recordSaved(snapshot, generation: generation)
     }
 
     private func reportSaveFailure(_ error: Error) {
@@ -358,15 +379,20 @@ final class Workspace: ObservableObject {
     }
 
     private func applySettings(_ changes: [SettingsChange], restoring: Bool,
-                               undoManager: UndoManager?, actionName: String) {
-        guard directory != nil, !changes.isEmpty else { return }
+                               undoManager: UndoManager?, actionName: String,
+                               session: UUID? = nil, bookID: UUID? = nil) {
+        let currentSession = session ?? editorSession
+        let currentBookID = bookID ?? book.id
+        guard directory != nil, !isNewerFormat, !changes.isEmpty,
+              editorSession == currentSession, book.id == currentBookID else { return }
         var updated = book
         for change in changes { change.apply(&updated, restoring) }
         book = updated
         if let undoManager {
             settingsUndoManager = undoManager
             undoManager.registerUndo(withTarget: self) { [weak undoManager] target in
-                target.applySettings(changes, restoring: !restoring, undoManager: undoManager, actionName: actionName)
+                target.applySettings(changes, restoring: !restoring, undoManager: undoManager,
+                                     actionName: actionName, session: currentSession, bookID: currentBookID)
             }
             undoManager.setActionName(actionName)
         }
@@ -531,7 +557,7 @@ final class Workspace: ObservableObject {
         // The package already holds the photos; another book opened meanwhile must not receive them.
         guard editorSession == session else { throw CancellationError() }
         // Edits made while the files moved stay: add the photos to the current book.
-        if self.directory == directory { lastSaved = snapshot }
+        if self.directory == directory { recordSaved(snapshot, generation: nextSaveGeneration()) }
         if let apply { apply(&book) } else { book.photos.append(contentsOf: photos) }
     }
 
@@ -786,7 +812,7 @@ final class Workspace: ObservableObject {
         // The writer version is stamped in memory too, so the open book equals what the next save writes.
         // `lastSaved` is the same value: opening alone never rewrites the manifest.
         let opened = reason == nil ? Self.stamped(incoming) : incoming
-        lastSaved = opened
+        recordSaved(opened, generation: nextSaveGeneration())
         book = opened
         rememberLocation(folder)
         readOnlyReason = reason
@@ -1069,7 +1095,7 @@ final class Workspace: ObservableObject {
 
     private func adoptCopy(at destination: URL, snapshot: Book, retiring draft: URL?) {
         rememberLocation(destination)
-        lastSaved = snapshot
+        recordSaved(snapshot, generation: nextSaveGeneration())
         // Edits made while the package was copied are saved in the new place.
         if book != snapshot { scheduleSave() }
         // The analysis follows the new location, so nothing reads from the draft any more.

@@ -19,6 +19,7 @@ final class IssueMonitor {
     @ObservationIgnored private let check: Check
     @ObservationIgnored private let extra: Extra?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var pendingDebounce = false
     /// Fills the gamut estimates a run lacked, in the background; edits do not cancel it.
     @ObservationIgnored let estimator = GamutEstimator()
     /// The inputs of the latest run, to check again when estimates arrive.
@@ -40,6 +41,7 @@ final class IssueMonitor {
         task?.cancel()
         last = (book, directory, profile)
         let delay = immediately ? nil : delay
+        pendingDebounce = delay != nil
         let sleep = sleep
         let check = check
         let extra = extra
@@ -47,6 +49,7 @@ final class IssueMonitor {
             if let delay {
                 do { try await sleep(delay) } catch { return }
             }
+            self?.pendingDebounce = false
             if Task.isCancelled { return }
             let work = Task.detached(priority: .utility) { check(book, directory, profile) }
             // An overtaken run also cancels the check itself, which stops at the next page.
@@ -60,9 +63,13 @@ final class IssueMonitor {
             self?.report = merged
             // Photos without a cached gamut estimate are measured in the background; the list is checked
             // again as results arrive, and the other issues are already published.
-            if !found.pendingGamut.isEmpty, let estimator = self?.estimator {
-                await estimator.enqueue(found.pendingGamut) { [weak self] in
-                    await self?.recheck()
+            if let estimator = self?.estimator {
+                if !found.pendingGamut.isEmpty {
+                    await estimator.enqueue(found.pendingGamut) { [weak self] in
+                        await self?.recheck()
+                    }
+                } else if book.printSettings?.writesCMYK != true {
+                    await estimator.cancel()
                 }
             }
         }
@@ -70,7 +77,7 @@ final class IssueMonitor {
 
     /// Checks the latest book again at once, when background estimates have arrived.
     func recheck() {
-        guard let last else { return }
+        guard let last, !pendingDebounce else { return }
         bookChanged(last.book, directory: last.directory, profile: last.profile, immediately: true)
     }
 
@@ -82,6 +89,7 @@ final class IssueMonitor {
     func stop() {
         task?.cancel()
         task = nil
+        pendingDebounce = false
         last = nil
         let estimator = estimator
         Task { await estimator.cancel() }

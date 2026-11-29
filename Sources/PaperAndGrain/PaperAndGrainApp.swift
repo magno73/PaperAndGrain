@@ -37,8 +37,8 @@ struct PaperAndGrainApp: App, Localizing {
 
     private var editorActions: EditorAppActions {
         EditorAppActions(closeBook: { workspace.closeBook() },
-                         showTemplates: { showBookTemplates = true },
-                         showBookSettings: { showBookSettings = true },
+                         showTemplates: { if !workspace.isNewerFormat { showBookTemplates = true } },
+                         showBookSettings: { if !workspace.isNewerFormat { showBookSettings = true } },
                          save: workspace.saveProject,
                          saveTitle: saveProjectTitle,
                          saveAs: workspace.saveProjectAs,
@@ -89,20 +89,16 @@ struct PaperAndGrainApp: App, Localizing {
                 }
             }
             .modifier(BookSettingsSheets(workspace: workspace, language: language,
-                                         showSettings: $showBookSettings, showTemplates: $showBookTemplates))
+                                         showSettings: $showBookSettings, showTemplates: $showBookTemplates,
+                                         showPDFExport: $showPDFExport, onPDFExportDismiss: runPDFExport) { bookID, directory, request in
+                pendingPDFExport = PendingPDFExport(bookID: bookID, directory: directory, request: request)
+                showPDFExport = false
+            })
             .onChange(of: workspace.newBookNeedsTemplate) { _, needed in
                 // A new book starts by choosing its look; Cancel keeps the base style.
                 guard needed else { return }
                 workspace.newBookNeedsTemplate = false
                 showBookTemplates = true
-            }
-            .sheet(isPresented: $showPDFExport, onDismiss: runPDFExport) {
-                let book = workspace.book
-                let directory = workspace.directory
-                PDFExportSheet(workspace: workspace, language: language, cancel: { showPDFExport = false }) { request in
-                    pendingPDFExport = PendingPDFExport(bookID: book.id, directory: directory, request: request)
-                    showPDFExport = false
-                }
             }
             .overlay {
                 if workspace.importing {
@@ -159,10 +155,10 @@ struct PaperAndGrainApp: App, Localizing {
             CommandGroup(after: .saveItem) {
                 Divider()
                 Button(tr("Book Templates…")) { showBookTemplates = true }
-                    .disabled(workspace.directory == nil)
+                    .disabled(workspace.directory == nil || workspace.isNewerFormat)
                 Button(tr("Book & Print…")) { showBookSettings = true }
                     .keyboardShortcut("p", modifiers: [.command, .option])
-                    .disabled(workspace.directory == nil)
+                    .disabled(workspace.directory == nil || workspace.isNewerFormat)
                 Divider()
                 Button(tr("Export PDF…")) { showPDFExport = true }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
@@ -240,32 +236,15 @@ struct PaperAndGrainApp: App, Localizing {
     }
 }
 
-/// The export sheet with the window's undo manager, so measures typed for the book's print service are
-/// kept in the book as one undoable step.
-private struct PDFExportSheet: View, Localizing {
-    @Environment(\.undoManager) private var undoManager
-    let workspace: Workspace
-    let language: String
-    let cancel: () -> Void
-    let export: (PDFExportRequest) -> Void
-
-    var body: some View {
-        let book = workspace.book
-        PDFExportChooser(book: book, directory: workspace.directory, language: language, cancel: cancel,
-                         saveMeasures: { measures in
-                             guard workspace.book.id == book.id else { return }
-                             workspace.savePrintMeasures(measures, undoManager: undoManager,
-                                                         actionName: tr("Print Service Measures"))
-                         }, export: export)
-    }
-}
-
 private struct BookSettingsSheets: ViewModifier, Localizing {
     @Environment(\.undoManager) private var undoManager
     let workspace: Workspace
     let language: String
     @Binding var showSettings: Bool
     @Binding var showTemplates: Bool
+    @Binding var showPDFExport: Bool
+    let onPDFExportDismiss: () -> Void
+    let onPDFExportSelect: (UUID, URL?, PDFExportRequest) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -280,13 +259,26 @@ private struct BookSettingsSheets: ViewModifier, Localizing {
                 }
             }
             .sheet(isPresented: $showSettings) {
-                BookSettingsView(book: workspace.book, directory: workspace.directory, language: language,
-                                 close: { showSettings = false }) {
+                BookSettingsView(book: workspace.book, directory: workspace.isReadOnly ? nil : workspace.directory,
+                                 language: language, close: { showSettings = false }) {
                     title, format, printSettings, cover, typography in
                     workspace.applyBookPrintSettings(title: title, format: format, printSettings: printSettings,
                                                      cover: cover, typography: typography, undoManager: undoManager,
                                                      actionName: tr("Book & Print"))
                     showSettings = false
+                }
+            }
+            .sheet(isPresented: $showPDFExport, onDismiss: onPDFExportDismiss) {
+                let book = workspace.book
+                let directory = workspace.directory
+                PDFExportChooser(book: book, directory: directory, language: language,
+                                 cancel: { showPDFExport = false },
+                                 saveMeasures: { measures in
+                                     guard workspace.book.id == book.id else { return }
+                                     workspace.savePrintMeasures(measures, undoManager: undoManager,
+                                                                 actionName: tr("Print Service Measures"))
+                                 }) { request in
+                    onPDFExportSelect(book.id, directory, request)
                 }
             }
     }

@@ -86,6 +86,7 @@ actor GamutEstimator {
     private var queue = [GamutEstimate.Request]()
     private var known = Set<GamutEstimate.Request>()
     private var worker: Task<Void, Never>?
+    private var activeRun: UUID?
     private var progress: (@Sendable () async -> Void)?
 
     static let batch = 2
@@ -102,12 +103,15 @@ actor GamutEstimator {
             if known.insert(request).inserted { queue.append(request) }
         }
         guard worker == nil, !queue.isEmpty else { return }
-        worker = Task(priority: .utility) { await self.run() }
+        let runID = UUID()
+        activeRun = runID
+        worker = Task(priority: .utility) { await self.run(runID) }
     }
 
     func cancel() {
         worker?.cancel()
         worker = nil
+        activeRun = nil
         queue.removeAll()
         known.removeAll()
         profileSHA = nil
@@ -122,25 +126,31 @@ actor GamutEstimator {
         return taken
     }
 
-    private func run() async {
+    private func run(_ runID: UUID) async {
         var done = 0
-        while !Task.isCancelled {
+        while !Task.isCancelled, activeRun == runID {
             let batch = next()
             guard !batch.isEmpty, let sha = profileSHA, let converter = PrintColor.cachedConverter(sha256: sha) else { break }
-            await withTaskGroup(of: Void.self) { group in
+            let estimated = await withTaskGroup(of: Bool.self) { group in
                 for request in batch {
-                    group.addTask(priority: .utility) { _ = GamutEstimate.estimate(request, converter: converter) }
+                    group.addTask(priority: .utility) { GamutEstimate.estimate(request, converter: converter) != nil }
                 }
+                var count = 0
+                for await ok in group where ok { count += 1 }
+                return count
             }
+            guard activeRun == runID else { return }
             for request in batch { known.remove(request) }
-            done += batch.count
-            if done >= Self.reportEvery {
+            done += estimated
+            if done >= Self.reportEvery, !Task.isCancelled {
                 done = 0
                 await progress?()
             }
         }
+        guard activeRun == runID else { return }
         let finished = !Task.isCancelled
         worker = nil
+        activeRun = nil
         if finished, done > 0 { await progress?() }
     }
 }

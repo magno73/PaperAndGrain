@@ -243,6 +243,8 @@ enum BookPDF {
         var report = Preflight()
         var checkedFiles = Set<String>()
         var checkedLooks = Set<String>()
+        var missingFiles = Set<String>()
+        var badLooks = Set<String>()
         let fm = FileManager.default
         /// Where an issue is, so it can be opened: the printed page number, the page and its object.
         struct Place {
@@ -261,6 +263,7 @@ enum BookPDF {
             guard let directory else { return }
             if checkedFiles.insert(photo.filename).inserted,
                !fm.fileExists(atPath: BookStorage.assetURL(filename: photo.filename, in: directory).path) {
+                missingFiles.insert(photo.filename)
                 report.blockers.append(place.issue(.missingFile(photo.name)))
             }
             let film = book.effectiveFilm(for: photo)
@@ -268,6 +271,7 @@ enum BookPDF {
             let name = film.lutFilename ?? ""
             guard checkedLooks.insert(name).inserted else { return }
             if film.lutFilename.map({ (try? FilmRenderer.validateLUT(at: BookStorage.lutURL(filename: $0, in: directory))) == nil }) ?? true {
+                badLooks.insert(name)
                 report.blockers.append(place.issue(.unreadableLUT(name.isEmpty ? photo.name : name)))
             }
         }
@@ -282,6 +286,9 @@ enum BookPDF {
         /// Reads the cached estimate of the part of the photo shown; a missing one is left to `GamutEstimator`.
         func checkGamut(_ photo: BookPhoto, frame: CGRect, fills: Bool, crop: PhotoCrop, at place: Place) {
             guard let gamut, let directory else { return }
+            guard !missingFiles.contains(photo.filename) else { return }
+            let film = book.effectiveFilm(for: photo)
+            if film.preset == .custom, film.strength > 0, badLooks.contains(film.lutFilename ?? "") { return }
             let request = GamutEstimate.Request(photo: photo, book: book, directory: directory, frame: frame, fills: fills,
                                                 crop: crop, profileSHA: gamut.info.sha256)
             guard let share = GamutEstimate.cachedShare(request) else {

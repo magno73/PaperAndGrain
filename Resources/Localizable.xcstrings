@@ -1269,23 +1269,6 @@
         }
       }
     },
-    "Add the cover in the Page inspector.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add the cover in the Page inspector."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aggiungi la copertina dal pannello Pagina."
-          }
-        }
-      }
-    },
     "Add the word to the Mac’s dictionary, for every app": {
       "extractionState": "manual",
       "localizations": {

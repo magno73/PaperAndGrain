@@ -20,6 +20,9 @@ enum BookCLIEditing {
         BookStorage.addOwnerWrite(stage)
         let copied = try snapshot(source: stage)
         var book = copied.book
+        guard (book.writerVersion ?? 1) <= Workspace.writerVersion else {
+            throw Failure("This book was saved by a newer version of Paper & Grain and cannot be modified by this version")
+        }
         guard copied.raw == original, try Data(contentsOf: sourceManifest) == original else {
             throw Failure("Source changed while copying")
         }
