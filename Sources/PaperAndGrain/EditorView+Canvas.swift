@@ -260,10 +260,6 @@ extension EditorView {
                 PrintGuidesOverlay(pages: printGuidePages(spread, blankLeft: blankLeft, scale: scale), scale: scale)
             }
         }
-        .onChange(of: proofProfile) { _, profile in
-            // A book switched to sRGB, or to another profile, leaves the proof.
-            if profile == nil { proofColors = false }
-        }
         .overlay(alignment: .topLeading) {
             if proofColors, proofProfileUsable, let name = proofProfile?.name {
                 Label(tr("Proof: %@", name), systemImage: "eye")

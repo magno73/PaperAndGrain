@@ -56,10 +56,13 @@ final class SystemSpellChecker: SpellChecking {
         recognizer.processString(text)
         let hypotheses = recognizer.languageHypotheses(withMaximum: 3)
         let words = text.split(whereSeparator: \.isWhitespace).count
-        guard let best = hypotheses.max(by: { $0.value < $1.value }), words >= 3, best.value >= 0.5 else {
+        guard let best = hypotheses.max(by: { $0.value < $1.value }) else {
             return ["it", "en"]
         }
-        return [best.key.rawValue]
+        if best.key == .italian || best.key == .english {
+            return words >= 3 && best.value >= 0.5 ? [best.key.rawValue] : ["it", "en"]
+        }
+        return words >= 6 && best.value >= 0.85 ? [best.key.rawValue] : ["it", "en"]
     }
 
     func hasLearned(_ word: String) -> Bool { NSSpellChecker.shared.hasLearnedWord(word) }
@@ -102,20 +105,24 @@ final class BookSpelling {
         var captioned = Set<UUID>()
         for (page, number) in zip(book.pages, Book.pageNumbers(of: book.pages)) {
             let place = BookPDF.PreflightIssue.Location.page(number)
-            for story in [page.heading, page.text] {
-                if let story, !story.isEmpty {
-                    found.append(Text(text: story, location: place, pageID: page.id, target: .story, excerpt: nil))
-                }
+            let composition = PageComposition(page: page, book: book)
+            if composition.story != nil || page.titleFrame != nil,
+               let heading = page.heading, !heading.isEmpty {
+                found.append(Text(text: heading, location: place, pageID: page.id, target: .story, excerpt: nil))
+            }
+            if composition.story != nil || page.storyFrame != nil, !page.text.isEmpty {
+                found.append(Text(text: page.text, location: place, pageID: page.id, target: .story, excerpt: nil))
             }
             for box in page.textBoxes ?? [] where !box.text.isEmpty {
                 found.append(Text(text: box.text, location: place, pageID: page.id, target: .textBox(box.id),
                                   excerpt: BookPDF.excerpt(of: box.text)))
             }
-            for id in page.photoIDs where captioned.insert(id).inserted {
-                if let caption = book.photo(id)?.caption, !caption.isEmpty {
-                    found.append(Text(text: caption, location: place, pageID: page.id, target: .caption(id),
-                                      excerpt: BookPDF.excerpt(of: caption)))
-                }
+            for item in composition.photos {
+                guard composition.caption(for: item.id) != nil,
+                      let caption = item.photo.caption, !caption.isEmpty,
+                      captioned.insert(item.id).inserted else { continue }
+                found.append(Text(text: caption, location: place, pageID: page.id, target: .caption(item.id),
+                                  excerpt: BookPDF.excerpt(of: caption)))
             }
         }
         if let cover = book.cover {
@@ -215,12 +222,18 @@ final class BookSpelling {
     /// A few words before and after the word, so the row says where it is.
     nonisolated static func context(of range: NSRange, in text: String, words: Int = 3) -> String {
         guard let span = Range(range, in: text) else { return "" }
-        let before = text[..<span.lowerBound].split(whereSeparator: \.isWhitespace).suffix(words).joined(separator: " ")
-        let after = text[span.upperBound...].split(whereSeparator: \.isWhitespace).prefix(words).joined(separator: " ")
+        let prefixSlice = text[..<span.lowerBound]
+        let suffixSlice = text[span.upperBound...]
+        let beforeWords = prefixSlice.split(whereSeparator: \.isWhitespace)
+        let afterWords = suffixSlice.split(whereSeparator: \.isWhitespace)
+        let before = beforeWords.suffix(words).joined(separator: " ")
+        let after = afterWords.prefix(words).joined(separator: " ")
         let middle = String(text[span])
-        let whole = [before, middle, after].filter { !$0.isEmpty }.joined(separator: " ")
-        let startsHere = text[..<span.lowerBound].split(whereSeparator: \.isWhitespace).count <= words
-        let endsHere = text[span.upperBound...].split(whereSeparator: \.isWhitespace).count <= words
+        let joinLeft = !before.isEmpty && prefixSlice.last?.isWhitespace != false ? " " : ""
+        let joinRight = !after.isEmpty && suffixSlice.first?.isWhitespace != false ? " " : ""
+        let whole = before + joinLeft + middle + joinRight + after
+        let startsHere = beforeWords.count <= words
+        let endsHere = afterWords.count <= words
         return (startsHere ? "" : "… ") + whole + (endsHere ? "" : " …")
     }
 }
@@ -254,7 +267,7 @@ private struct SpellCheckingEnabler: NSViewRepresentable {
 @MainActor
 private final class SpellProbe: NSView {
     private var observation: NSKeyValueObservation?
-    private var restore: (editor: NSTextView, was: Bool)?
+    private var restore: (editor: NSTextView, continuous: Bool, autocorrect: Bool)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -291,14 +304,15 @@ private final class SpellProbe: NSView {
         restoreFieldEditor()
         guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
               let field = editor.delegate as? NSTextField, neighbours.contains(field) else { return }
-        restore = (editor, editor.isContinuousSpellCheckingEnabled)
+        restore = (editor, editor.isContinuousSpellCheckingEnabled, editor.isAutomaticSpellingCorrectionEnabled)
         editor.isContinuousSpellCheckingEnabled = true
         editor.isAutomaticSpellingCorrectionEnabled = false
     }
 
     private func restoreFieldEditor() {
-        guard let (editor, was) = restore else { return }
-        editor.isContinuousSpellCheckingEnabled = was
+        guard let (editor, continuous, autocorrect) = restore else { return }
+        editor.isContinuousSpellCheckingEnabled = continuous
+        editor.isAutomaticSpellingCorrectionEnabled = autocorrect
         restore = nil
     }
 }

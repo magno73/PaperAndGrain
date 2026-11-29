@@ -65,8 +65,14 @@ enum ECIProfile {
 
     /// Streams `url` to `file`, stopping past `limit` bytes.
     static func download(_ url: URL, to file: URL, limit: Int) async throws {
-        let (bytes, response) = try await URLSession.shared.bytes(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.download }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 120
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        let (bytes, response) = try await session.bytes(from: url)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.url?.scheme?.lowercased() == "https" else { throw Failure.download }
         if response.expectedContentLength > Int64(limit) { throw Failure.tooLarge }
         FileManager.default.createFile(atPath: file.path, contents: nil)
         let handle = try FileHandle(forWritingTo: file)
@@ -113,9 +119,25 @@ enum ECIProfile {
         let ditto = Process()
         ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         ditto.arguments = ["-x", "-k", zip.path, extracted.path]
-        try ditto.run()
-        ditto.waitUntilExit()
-        guard ditto.terminationStatus == 0 else { throw Failure.notInArchive }
+        ditto.standardOutput = FileHandle.nullDevice
+        ditto.standardError = FileHandle.nullDevice
+        let status: Int32 = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                ditto.terminationHandler = { process in
+                    continuation.resume(returning: process.terminationStatus)
+                }
+                do {
+                    try ditto.run()
+                } catch {
+                    ditto.terminationHandler = nil
+                    continuation.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            if ditto.isRunning { ditto.terminate() }
+        }
+        try Task.checkCancellation()
+        guard status == 0 else { throw Failure.notInArchive }
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
         let entries = fm.enumerator(at: extracted, includingPropertiesForKeys: keys, options: [])?
             .compactMap { $0 as? URL } ?? []

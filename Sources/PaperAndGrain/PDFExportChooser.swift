@@ -99,7 +99,10 @@ struct PDFExportChooser: View, Localizing {
         .onChange(of: otherID) { _, id in
             let profile = catalog.profile(id)
             otherSizeID = profile?.size(matching: book.format)?.id ?? profile?.sizes.first?.id
-            otherPaperID = nil
+            otherPaperID = profile?.papers?.first?.id
+            if choice == .other { resetTyped() }
+        }
+        .onChange(of: otherSizeID) { _, _ in
             if choice == .other { resetTyped() }
         }
         .onChange(of: choice) { _, _ in resetTyped() }

@@ -77,8 +77,10 @@ enum MapGeometry {
             widen(&minY, &maxY, to: (maxX - minX) / aspect)
         }
         let scale = 1 / min(8, max(0.25, zoom.isFinite ? zoom : 1))
-        let centerX = (minX + maxX) / 2 + Double(offset.width) * (maxX - minX)
-        let centerY = (minY + maxY) / 2 - Double(offset.height) * (maxY - minY)
+        let ox = offset.width.isFinite ? Double(offset.width) : 0
+        let oy = offset.height.isFinite ? Double(offset.height) : 0
+        let centerX = (minX + maxX) / 2 + ox * (maxX - minX)
+        let centerY = (minY + maxY) / 2 - oy * (maxY - minY)
         let halfX = (maxX - minX) * scale / 2, halfY = (maxY - minY) * scale / 2
         return Region(minX: centerX - halfX, maxX: centerX + halfX, minY: centerY - halfY, maxY: centerY + halfY,
                       wrapStart: wrap)
@@ -186,6 +188,7 @@ enum MapGeometry {
         for index in order {
             guard let size = sizes[index], size.width > 0 else { continue }
             let dot = dots[index]
+            guard frame.contains(dot) else { continue }
             let candidates = [
                 CGRect(x: dot.x + dotRadius + gap, y: dot.y - size.height / 2, width: size.width, height: size.height),
                 CGRect(x: dot.x - dotRadius - gap - size.width, y: dot.y - size.height / 2, width: size.width, height: size.height),

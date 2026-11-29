@@ -96,13 +96,16 @@ extension BookStorage {
                                    sha256: info.sha256)
     }
 
-    /// Writes the profile's copy into the package's `profiles/` folder, if it is not there yet.
+    /// Writes the profile's copy into the package's `profiles/` folder, repairing an existing damaged copy.
     static func installICCProfile(_ data: Data, as reference: ICCProfileReference, in directory: URL) throws {
         let destination = profileURL(filename: reference.filename, in: directory)
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: destination.path) {
-            try data.write(to: destination, options: [.atomic])
+        if FileManager.default.fileExists(atPath: destination.path),
+           let existing = try? Data(contentsOf: destination),
+           ICCProfileInfo(existing)?.sha256 == reference.sha256 {
+            return
         }
+        try data.write(to: destination, options: [.atomic])
     }
 
     /// Checks an ICC file and copies it into the package (the command line and tests; **Book & Print**
@@ -222,14 +225,25 @@ enum ICCProfileSources {
         return nil
     }
 
+    struct BundledEntry: Hashable, Sendable {
+        let profile: Bundled
+        let info: ICCProfileInfo
+    }
+
+    private static let cachedBundledEntries: [BundledEntry] = bundled.compactMap { profile in
+        guard let data = bundledData(profile), let info = ICCProfileInfo(data) else { return nil }
+        return BundledEntry(profile: profile, info: info)
+    }
+
+    /// Cached metadata for intact bundled profiles, avoiding disk reads and hashing during SwiftUI redraws.
+    static var bundledEntries: [BundledEntry] { cachedBundledEntries }
+
     /// The best available profile for the one a printer names: a bundled one first, then PSO Coated v3,
     /// then one installed on the Mac. Nil when the name is unknown or nothing matches.
     static func candidate(for printerProfile: String, installed: [Installed]) -> Candidate? {
         guard let wanted = family(printerProfile) else { return nil }
-        if let profile = bundled.first(where: { bundled in
-            bundledData(bundled).flatMap(ICCProfileInfo.init).map { family($0.name) == wanted } ?? false
-        }) {
-            return .bundled(profile)
+        if let entry = bundledEntries.first(where: { family($0.info.name) == wanted }) {
+            return .bundled(entry.profile)
         }
         if wanted == "fogra51" { return .eci }
         return installed.first { family($0.name) == wanted }.map { .installed($0) }
@@ -241,6 +255,15 @@ enum ICCProfileSources {
         _ = withUnsafeMutablePointer(to: &found.items) { pointer -> Bool in
             ColorSyncIterateInstalledProfilesWithOptions({ info, context in
                 guard let info = info as? [String: Any], let context else { return true }
+                // Filter by ColorSync class/space metadata before reading files from disk.
+                let profileClass = info[kColorSyncProfileClass.takeUnretainedValue() as String] as? String
+                let colorSpace = info[kColorSyncProfileColorSpace.takeUnretainedValue() as String] as? String
+                if let profileClass, profileClass != (kColorSyncSigOutputClass.takeUnretainedValue() as String) {
+                    return true
+                }
+                if let colorSpace, colorSpace != (kColorSyncSigCmykData.takeUnretainedValue() as String) {
+                    return true
+                }
                 let items = context.assumingMemoryBound(to: [Installed].self)
                 guard let url = info[kColorSyncProfileURL.takeUnretainedValue() as String] as? URL,
                       let data = try? Data(contentsOf: url), let profile = ICCProfileInfo(data), profile.isCMYKOutput

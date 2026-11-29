@@ -7,8 +7,7 @@ extension EditorView {
 
     func openBrowser() {
         guard !book.pages.isEmpty else { return }
-        finishCrop()
-        endInlineTextEditing()
+        clearCanvasSelection()
         editorInput.target = .none
         if coverSide == .front { browsingSpread = 0; return }
         if coverSide == .back { browsingSpread = navigatorSpreads.count + 1; return }
@@ -52,7 +51,7 @@ extension EditorView {
                             }
                         }
                         .frame(width: size.width, height: size.height, alignment: spread.pages.count == 1 && !spread.blankLeft
-                               && spread.pages.first?.effectiveLayout != .fullSpread ? .trailing : .center)
+                               && spread.pages.first?.effectiveLayout != .fullSpread ? .leading : .center)
                     }
                 }
                 .frame(width: size.width, height: size.height)

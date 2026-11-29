@@ -179,6 +179,7 @@ struct MapPlaceRow: View, Localizing {
                 .focused($editing)
                 .onSubmit(commit)
                 .onChange(of: editing) { _, now in if !now { commit() } }
+                .onDisappear { commit() }
                 .accessibilityLabel(tr("Place name") + ": " + (shownName ?? tr("No name")))
                 .help(tr("A name for this place; empty uses the suggested one"))
             Toggle(tr("Show"), isOn: Binding(get: { shown }, set: { show($0) }))

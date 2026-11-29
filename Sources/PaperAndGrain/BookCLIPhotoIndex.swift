@@ -207,7 +207,8 @@ enum BookCLIPhotoIndex {
             do {
                 let url = index.asset(for: photo)
                 let resolved = url.resolvingSymlinksInPath()
-                guard resolved.path == assetRoot.appendingPathComponent(photo.filename).path,
+                guard BookStorage.validFilename(photo.filename),
+                      BookStorage.sameLocation(resolved.deletingLastPathComponent(), assetRoot),
                       try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
                     throw BookCLI.Failure("Image asset is unavailable inside the project")
                 }

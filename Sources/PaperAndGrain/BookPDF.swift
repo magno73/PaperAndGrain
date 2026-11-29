@@ -506,6 +506,9 @@ enum BookPDF {
                 guardCount += 1
             }
         }
+        if settings?.spreads == true && !leaves.count.isMultiple(of: 2) {
+            leaves.append(nil)
+        }
         return leaves
     }
 
@@ -526,16 +529,33 @@ enum BookPDF {
     struct ImageOutput {
         let ppi: Double
         let quality: Double
-        /// One export's last developed photograph.
-        fileprivate let cache = PaintCache()
+        /// One export's recently developed and embedded photographs.
+        fileprivate let cache: PaintCache
+
+        init(ppi: Double, quality: Double) {
+            self.ppi = ppi
+            self.quality = quality
+            self.cache = PaintCache()
+        }
+
+        fileprivate init(ppi: Double, quality: Double, cache: PaintCache) {
+            self.ppi = ppi
+            self.quality = quality
+            self.cache = cache
+        }
+
+        /// Shares developed sRGB images with the main export without sharing CMYK-converted JPEGs.
+        func forFlattening() -> ImageOutput {
+            ImageOutput(ppi: ppi, quality: quality, cache: PaintCache(renders: cache.renders))
+        }
 
         /// The viewing PDF is for screens: about 150 ppi at quality 0.85.
         static var proof: ImageOutput { ImageOutput(ppi: 150, quality: 0.85) }
         static func print(_ settings: PrintSettings) -> ImageOutput { ImageOutput(ppi: settings.targetPPI, quality: 0.95) }
     }
 
-    /// Keeps the last photograph developed and its embedded image, so both halves of a panorama and a
-    /// photo repeated on the next page are rendered once and embedded once.
+    /// Keeps recent developed photographs and embedded JPEGs, so both halves of a panorama, flattened
+    /// transparency bands and repeated photos are rendered and encoded once.
     fileprivate final class PaintCache {
         struct Render: Equatable {
             let filename: String
@@ -548,8 +568,44 @@ enum BookPDF {
             let cropped: CGRect
             let area: CGRect
         }
-        var render: (key: Render, image: CGImage)?
-        var placed: (key: Placed, image: CGImage, placement: CGRect)?
+        final class RenderStore {
+            private var entries: [(key: Render, image: CGImage)] = []
+            private let capacity = 3
+
+            func image(for key: Render) -> CGImage? {
+                guard let index = entries.firstIndex(where: { $0.key == key }) else { return nil }
+                let entry = entries.remove(at: index)
+                entries.append(entry)
+                return entry.image
+            }
+
+            func store(_ image: CGImage, for key: Render) {
+                entries.removeAll { $0.key == key }
+                entries.append((key, image))
+                if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+            }
+        }
+
+        let renders: RenderStore
+        private var placedEntries: [(key: Placed, image: CGImage, placement: CGRect)] = []
+        private let placedCapacity = 6
+
+        init(renders: RenderStore = RenderStore()) {
+            self.renders = renders
+        }
+
+        func placed(for key: Placed) -> (image: CGImage, placement: CGRect)? {
+            guard let index = placedEntries.firstIndex(where: { $0.key == key }) else { return nil }
+            let entry = placedEntries.remove(at: index)
+            placedEntries.append(entry)
+            return (entry.image, entry.placement)
+        }
+
+        func storePlaced(_ image: CGImage, placement: CGRect, for key: Placed) {
+            placedEntries.removeAll { $0.key == key }
+            placedEntries.append((key, image, placement))
+            if placedEntries.count > placedCapacity { placedEntries.removeFirst(placedEntries.count - placedCapacity) }
+        }
     }
 
     /// Bleed per edge of an interior page, in points. `inner` is the binding edge.
@@ -709,60 +765,69 @@ enum BookPDF {
                    top: bleed.top, bottom: bleed.bottom)
         }
         if let flat = output.flatCover {
+            try Task.checkCancellation()
             let panelW = flat.panel.width
             let panelH = flat.panel.height
             let width = flat.width
             begin(width: width, height: panelH, insets: Insets(left: flat.side, right: flat.side, top: flat.top,
                                                                bottom: flat.bottom))
-            ctx.setFillColor(EditorialStyle.fillColor(BookCoverGeometry(book: book, front: false).background))
-            ctx.fill(CGRect(x: -flat.side, y: -flat.top, width: width + 2 * flat.side,
-                            height: panelH + (flat.top == flat.bottom ? 2 * flat.top : flat.top + flat.bottom)))
-            drawSpine(book, in: CGRect(x: panelW + flat.hinge, y: 0, width: flat.spine, height: panelH), context: ctx)
-            for front in [false, true] {
-                // The faces are laid out on the real board, so the title is fitted where it is drawn.
-                let face = BookCoverGeometry(book: book, front: front, size: CGSize(width: panelW, height: panelH))
-                let outer = CGRect(x: front ? -flat.hinge : -flat.side, y: -flat.top,
-                                   width: panelW + flat.hinge + flat.side,
-                                   height: panelH + (flat.top == flat.bottom ? 2 * flat.top : flat.top + flat.bottom))
-                ctx.saveGState()
-                if front { ctx.translateBy(x: width - panelW, y: 0) }
-                try drawFace(face, photoID: front ? book.cover?.frontPhotoID : book.cover?.backPhotoID,
-                             images: images, book: book, directory: directory, context: ctx, outer: outer)
-                ctx.restoreGState()
+            try autoreleasepool {
+                ctx.setFillColor(EditorialStyle.fillColor(BookCoverGeometry(book: book, front: false).background))
+                ctx.fill(CGRect(x: -flat.side, y: -flat.top, width: width + 2 * flat.side,
+                                height: panelH + (flat.top == flat.bottom ? 2 * flat.top : flat.top + flat.bottom)))
+                drawSpine(book, in: CGRect(x: panelW + flat.hinge, y: 0, width: flat.spine, height: panelH), context: ctx)
+                for front in [false, true] {
+                    // The faces are laid out on the real board, so the title is fitted where it is drawn.
+                    let face = BookCoverGeometry(book: book, front: front, size: CGSize(width: panelW, height: panelH))
+                    let outer = CGRect(x: front ? -flat.hinge : -flat.side, y: -flat.top,
+                                       width: panelW + flat.hinge + flat.side,
+                                       height: panelH + (flat.top == flat.bottom ? 2 * flat.top : flat.top + flat.bottom))
+                    ctx.saveGState()
+                    if front { ctx.translateBy(x: width - panelW, y: 0) }
+                    try drawFace(face, photoID: front ? book.cover?.frontPhotoID : book.cover?.backPhotoID,
+                                 images: images, book: book, directory: directory, context: ctx, outer: outer)
+                    ctx.restoreGState()
+                }
             }
             ctx.endPDFPage()
             meter?.sheetDone()
         }
         if let cover = output.genericCover {
+            try Task.checkCancellation()
             let bleed = bleed.outer
             begin(width: 2 * w + spine, height: h, insets: uniform(bleed))
-            let spread = CGRect(x: 0, y: 0, width: 2 * w + spine, height: h)
-            let back = BookCoverGeometry(book: book, front: false, bleed: bleed)
-            ctx.setFillColor(EditorialStyle.fillColor(back.background))
-            ctx.fill(spread.insetBy(dx: -bleed, dy: -bleed))
-            let backOuter = CGRect(x: -bleed, y: -bleed, width: w + bleed, height: h + 2 * bleed)
-            try drawFace(back, photoID: cover.backPhotoID, images: images, book: book, directory: directory, context: ctx,
-                         outer: backOuter)
-            drawSpine(book, in: CGRect(x: w, y: 0, width: spine, height: h), context: ctx)
-            ctx.translateBy(x: w + spine, y: 0)
-            let front = BookCoverGeometry(book: book, front: true, bleed: bleed)
-            let frontOuter = CGRect(x: 0, y: -bleed, width: w + bleed, height: h + 2 * bleed)
-            try drawFace(front, photoID: cover.frontPhotoID, images: images, book: book, directory: directory, context: ctx,
-                         outer: frontOuter)
+            try autoreleasepool {
+                let spread = CGRect(x: 0, y: 0, width: 2 * w + spine, height: h)
+                let back = BookCoverGeometry(book: book, front: false, bleed: bleed)
+                ctx.setFillColor(EditorialStyle.fillColor(back.background))
+                ctx.fill(spread.insetBy(dx: -bleed, dy: -bleed))
+                let backOuter = CGRect(x: -bleed, y: -bleed, width: w + bleed, height: h + 2 * bleed)
+                try drawFace(back, photoID: cover.backPhotoID, images: images, book: book, directory: directory, context: ctx,
+                             outer: backOuter)
+                drawSpine(book, in: CGRect(x: w, y: 0, width: spine, height: h), context: ctx)
+                ctx.translateBy(x: w + spine, y: 0)
+                let front = BookCoverGeometry(book: book, front: true, bleed: bleed)
+                let frontOuter = CGRect(x: 0, y: -bleed, width: w + bleed, height: h + 2 * bleed)
+                try drawFace(front, photoID: cover.frontPhotoID, images: images, book: book, directory: directory, context: ctx,
+                             outer: frontOuter)
+            }
             ctx.endPDFPage()
             meter?.sheetDone()
         }
         /// A cover face printed as a page of the interior file: the front is a right page, the back a left one.
         func coverPage(front: Bool) throws {
+            try Task.checkCancellation()
             let insets = pageInsets(right: front)
             begin(width: w, height: h, insets: insets)
-            let face = BookCoverGeometry(book: book, front: front, size: CGSize(width: w, height: h))
-            let outer = CGRect(x: -insets.left, y: -insets.top, width: w + insets.left + insets.right,
-                               height: h + insets.top + insets.bottom)
-            ctx.setFillColor(EditorialStyle.fillColor(face.background))
-            ctx.fill(outer)
-            try drawFace(face, photoID: front ? book.cover?.frontPhotoID : book.cover?.backPhotoID,
-                         images: images, book: book, directory: directory, context: ctx, outer: outer)
+            try autoreleasepool {
+                let face = BookCoverGeometry(book: book, front: front, size: CGSize(width: w, height: h))
+                let outer = CGRect(x: -insets.left, y: -insets.top, width: w + insets.left + insets.right,
+                                   height: h + insets.top + insets.bottom)
+                ctx.setFillColor(EditorialStyle.fillColor(face.background))
+                ctx.fill(outer)
+                try drawFace(face, photoID: front ? book.cover?.frontPhotoID : book.cover?.backPhotoID,
+                             images: images, book: book, directory: directory, context: ctx, outer: outer)
+            }
             ctx.endPDFPage()
             meter?.sheetDone()
         }
@@ -852,7 +917,7 @@ enum BookPDF {
                             bitmap.setFillColor(EditorialStyle.fillColor(style.paper))
                             bitmap.fill(area)
                             try paint(slot.photo, rect: slot.frame, fills: slot.fills, crop: slot.crop,
-                                      images: ImageOutput(ppi: images.ppi, quality: images.quality), book: book,
+                                      images: images.forFlattening(), book: book,
                                       directory: directory, context: bitmap, trim: composition.bounds, outer: outer)
                             bitmap.setAlpha(style.overlayOpacity)
                             bitmap.setFillColor(EditorialStyle.fillColor(style.overlayPaper))
@@ -864,7 +929,7 @@ enum BookPDF {
                     }
                 }
             case .story:
-                if !backgrounds.isEmpty, PrintColor.flattensTransparency {
+                if !backgrounds.isEmpty, PrintColor.flattensTransparency, style.overlayOpacity < 1 {
                     // No live transparency: each panel is rendered with the paper and the photos beneath it
                     // at print resolution and placed as an opaque image; the text stays text.
                     let below = composition.layers.prefix { $0 != layer }
@@ -880,7 +945,7 @@ enum BookPDF {
                                 case let .photo(id):
                                     guard let slot = composition.photos.first(where: { $0.id == id }) else { continue }
                                     try paint(slot.photo, rect: slot.frame, fills: slot.fills, crop: slot.crop,
-                                              images: ImageOutput(ppi: images.ppi, quality: images.quality),
+                                              images: images.forFlattening(),
                                               book: book, directory: directory, context: bitmap,
                                               trim: composition.bounds, outer: outer)
                                     if let caption = composition.caption(for: id) {
@@ -1004,24 +1069,25 @@ enum BookPDF {
         let placedKey = PaintCache.Placed(render: renderKey, cropped: cropped, area: area)
         let image: CGImage
         let placement: CGRect
-        if let placed = cache.placed, placed.key == placedKey {
+        if let placed = cache.placed(for: placedKey) {
             (image, placement) = (placed.image, placed.placement)
         } else {
             let rendered: CGImage
-            if let last = cache.render, last.key == renderKey {
-                rendered = last.image
+            if let last = cache.renders.image(for: renderKey) {
+                rendered = last
             } else {
                 guard let developed = FilmRenderer.image(from: source, maxPixelSize: maxPixels, settings: settings,
                                                          lutURL: lut, adjustments: photo.adjustments)
                 else { throw ExportError.missingImage(photo.name) }
                 rendered = developed
-                cache.render = (renderKey, developed)
+                cache.renders.store(developed, for: renderKey)
             }
             let padded: CGImage
             (padded, placement) = mirrorPadded(rendered, placement: cropped, toCover: area)
+            let opaque = Self.flattenedAlpha(padded, onto: book.editorialStyle.paper)
             // A CMYK PDF gets CMYK JPEG data, which Quartz embeds as it is (DCT, four ICC-based components).
-            image = jpegBacked(PrintColor.converter.flatMap { $0.convert(padded) } ?? padded, quality: images.quality)
-            cache.placed = (placedKey, image, placement)
+            image = jpegBacked(PrintColor.converter.flatMap { $0.convert(opaque) } ?? opaque, quality: images.quality)
+            cache.storePlaced(image, placement: placement, for: placedKey)
         }
         if underlap != Underlap() {
             // The seams run through the bleed too, where the neighbors are also carried out.
@@ -1129,6 +1195,25 @@ enum BookPDF {
                                width: CGFloat(padded.width) / scaleX, height: CGFloat(padded.height) / scaleY))
     }
 
+    /// Composites images that carry an alpha channel onto the book's paper color before JPEG / CMYK encoding,
+    /// so transparent PNGs never turn black in the exported PDF.
+    private static func flattenedAlpha(_ image: CGImage, onto paper: UInt32) -> CGImage {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return image
+        default:
+            break
+        }
+        guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: .sRGBSpace,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        ctx.setFillColor(EditorialStyle.color(paper))
+        ctx.fill(bounds)
+        ctx.draw(image, in: bounds)
+        return ctx.makeImage() ?? image
+    }
+
     /// Re-encodes a render as JPEG. Quartz embeds a JPEG-backed image as DCT data, so a page of
     /// photographs costs a few megabytes instead of the lossless pixels.
     private static func jpegBacked(_ image: CGImage, quality: Double) -> CGImage {
@@ -1216,12 +1301,21 @@ enum BookPDF {
     private static func drawSpine(_ book: Book, in spine: CGRect, context: CGContext) {
         guard let title = spineTitle(book, spineWidth: spine.width) else { return }
         let margin = min(spine.height * 0.08, 18 * pointsPerMM)
-        let length = spine.height - 2 * margin
-        let height = min(spine.width, EditorialTypesetter.requiredHeight(title, width: .greatestFiniteMagnitude))
+        let length = max(0, spine.height - 2 * margin)
+        guard length > 0 else { return }
+        let line = CTLineCreateWithAttributedString(title)
+        let attrs = title.attributes(at: 0, effectiveRange: nil)
+        let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attrs))
+        let drawn = CTLineCreateTruncatedLine(line, Double(length), .end, ellipsis) ?? line
+        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(drawn, &ascent, &descent, &leading))
         context.saveGState()
         context.translateBy(x: spine.midX, y: spine.minY + margin)
         context.rotate(by: .pi / 2)
-        EditorialTypesetter.draw(title, in: CGRect(x: 0, y: -height / 2, width: length, height: height), context: context)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x: max(0, (length - width) / 2), y: -(ascent - descent) / 2)
+        CTLineDraw(drawn, context)
         context.restoreGState()
     }
 

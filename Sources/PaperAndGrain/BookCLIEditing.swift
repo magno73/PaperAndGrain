@@ -94,6 +94,9 @@ enum BookCLIEditing {
     private static func checkFields(_ value: Any, against model: Any, key: String = "") throws {
         if let object = value as? [String: Any], let expected = model as? [String: Any] {
             for (field, child) in object {
+                if key == "map", field == "layout", (child as? String) == MapLayout.page.rawValue {
+                    continue
+                }
                 guard let recognized = expected[field] else { throw Failure("Unknown or null field: " + field) }
                 try checkFields(child, against: recognized, key: field)
             }
@@ -213,6 +216,7 @@ enum BookCLIEditing {
             let result = try JSONDecoder().decode(Book.self, from: data)
             try checkFields(document, against: json(result))
             guard book.id == result.id, book.schemaVersion == result.schemaVersion,
+                  book.writerVersion == result.writerVersion,
                   result.photos.count == book.photos.count else { throw Failure("Protected book or asset metadata changed") }
             let indexed = Dictionary(uniqueKeysWithValues: book.photos.map { ($0.id, $0) })
             for photo in result.photos {
@@ -407,8 +411,17 @@ enum BookCLIEditing {
             for (offset, box) in (page.textBoxes ?? []).enumerated() {
                 try checkFrame(box.frame, "\(name) textBoxes[\(offset)].frame")
             }
+            if page.map != nil, !page.isMapPage {
+                throw Failure("\(name) has map settings, which require a map arrangement")
+            }
             if let zoom = page.map?.zoom, !PageMap.zoomRange.contains(zoom) {
                 throw Failure("\(name) map.zoom must be between 0.25 and 8 (found \(zoom))")
+            }
+            if let offset = page.map?.centerOffset {
+                guard offset.x.isFinite, offset.y.isFinite,
+                      (-2...2).contains(offset.x), (-2...2).contains(offset.y) else {
+                    throw Failure("\(name) map.centerOffset must be finite and between -2 and 2")
+                }
             }
         }
         if let frame = book.cover?.frontTitleFrame { try checkFrame(frame, "cover.frontTitleFrame") }
@@ -417,6 +430,26 @@ enum BookCLIEditing {
             guard print.bleedMM >= 0 else { throw Failure("printSettings.bleedMM must be 0 or more") }
             guard print.safeMM >= 0 else { throw Failure("printSettings.safeMM must be 0 or more") }
             guard print.targetPPI > 0 else { throw Failure("printSettings.targetPPI must be greater than 0") }
+            if let colorOutput = print.colorOutput {
+                switch colorOutput.mode {
+                case .srgb:
+                    guard colorOutput.profile == nil else {
+                        throw Failure("printSettings.colorOutput.profile must be absent in srgb mode")
+                    }
+                case .cmyk:
+                    guard let reference = colorOutput.profile else {
+                        throw Failure("printSettings.colorOutput.profile is required in cmyk mode")
+                    }
+                    guard BookStorage.validFilename(reference.filename) else {
+                        throw Failure("Invalid ICC profile filename: " + reference.filename)
+                    }
+                    do {
+                        _ = try BookStorage.converter(for: reference, in: package)
+                    } catch {
+                        throw Failure("Invalid CMYK profile in package: " + error.localizedDescription)
+                    }
+                }
+            }
             if let id = print.profileID {
                 guard let profile = PrintProfileCatalog.bundled.profile(id) else {
                     throw Failure("printSettings.profileID \(id) is not in print-profiles")

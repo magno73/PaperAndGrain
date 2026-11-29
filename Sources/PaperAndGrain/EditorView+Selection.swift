@@ -8,6 +8,7 @@ extension EditorView {
     }
 
     func selectObject(at point: CGPoint, modifiers: NSEvent.ModifierFlags = []) {
+        guard browsingSpread == nil else { return }
         // Buttons floating over the page act on the selection; they must not clear it.
         guard !isCanvasControl(point) else { return }
         // While a map is framed, a click on it belongs to the framing; anywhere else ends it.
@@ -87,6 +88,7 @@ extension EditorView {
     }
 
     func deselectCanvas() -> Bool {
+        guard browsingSpread == nil else { return false }
         if mapAdjust != nil {
             endMapAdjust()
             return true
@@ -310,6 +312,7 @@ extension EditorView {
     }
 
     func deleteEditorSelection() -> Bool {
+        guard browsingSpread == nil else { return false }
         switch editorInput.target.deletionTarget(selectedPageID: page?.id) {
         case .none: return false
         case .canvas: return deleteSelectedCanvasObject()
@@ -321,8 +324,9 @@ extension EditorView {
     /// Arrow keys move the selection: objects on the canvas first, otherwise pages.
     /// In the navigator ← → step one page and ↑ ↓ one spread; on an empty canvas ← → turn the page.
     func handleArrowKey(_ offset: CGSize) -> Bool {
+        guard browsingSpread == nil else { return false }
         if nudgeCanvasSelection(offset) { return true }
-        guard cropSession == nil, inlineEditingBox == nil, editingEditorial == nil, browsingSpread == nil else { return false }
+        guard cropSession == nil, inlineEditingBox == nil, editingEditorial == nil else { return false }
         let horizontal = offset.width != 0
         let forward = horizontal ? offset.width > 0 : offset.height > 0
         switch editorInput.target {

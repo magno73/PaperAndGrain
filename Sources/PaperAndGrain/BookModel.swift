@@ -169,7 +169,8 @@ struct Book: Identifiable, Codable, Hashable, Sendable {
         let scale = 72.0 / 25.4
         let shortestSide = min(format.widthMM, format.heightMM) * scale
         let printInset = printSettings.map { $0.safeMM * scale } ?? min(30, shortestSide * 0.11)
-        return max(printInset, shortestSide * editorialStyle.insetFraction)
+        let raw = max(printInset, shortestSide * editorialStyle.insetFraction)
+        return raw.isFinite ? max(0, raw) : 0
     }
 
     mutating func autoLayout() {
@@ -231,7 +232,7 @@ enum BookLayoutGeometry {
         let height = rowSizes.reduce(0) { $0 + $1.1 }
         let gutters = spacing * Double(rows - 1)
         let bands = captionBand * Double(rows)
-        let scale = min(1, (rect.height - gutters - bands) / height)
+        let scale = height > 0 ? max(0, min(1, (rect.height - gutters - bands) / height)) : 0
         var y = rect.midY - (height * scale + bands + gutters) / 2
         var frames: [CGRect] = []
         for (range, naturalHeight) in rowSizes {

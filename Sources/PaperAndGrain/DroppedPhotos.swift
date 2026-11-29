@@ -79,10 +79,15 @@ struct DroppedPhotos {
         let positions = PromisePositions()
         let (outcomes, continuation) = AsyncStream<Outcome>.makeStream()
         for (receiverIndex, promise) in promises.enumerated() {
+            let fallbackName = promise.fileNames.first
             promise.receivePromisedFiles(atDestination: payloads, options: [:], operationQueue: queue) { url, error in
                 guard let position = positions.next(for: receiverIndex) else { return }
-                let photo = error == nil ? try? importFile(url, named: url.lastPathComponent, into: directory) : nil
-                continuation.yield(Outcome(index: position.index, photo: photo, name: url.lastPathComponent))
+                if error != nil {
+                    continuation.yield(Outcome(index: position.index, photo: nil, name: fallbackName))
+                } else {
+                    let photo = try? importFile(url, named: url.lastPathComponent, into: directory)
+                    continuation.yield(Outcome(index: position.index, photo: photo, name: url.lastPathComponent))
+                }
                 if position.isLast { continuation.finish() }
             }
             // AppKit populates names when it accepts the promise. Some legacy sources only publish types.

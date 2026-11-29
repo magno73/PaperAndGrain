@@ -16,7 +16,7 @@ struct ColorOutputSection: View, Localizing {
 
     @State private var problem: String?
     @State private var downloading = false
-    @State private var psoInstalled = ECIProfile.installedData() != nil
+    @State private var psoInstalled = false
     @State private var installed: [ICCProfileSources.Installed] = []
 
     private var cmyk: Binding<Bool> {
@@ -78,7 +78,11 @@ struct ColorOutputSection: View, Localizing {
             }
         }
         .task {
-            installed = await Task.detached { ICCProfileSources.installed() }.value
+            let loaded = await Task.detached(priority: .userInitiated) {
+                (ICCProfileSources.installed(), ECIProfile.installedData() != nil)
+            }.value
+            installed = loaded.0
+            psoInstalled = loaded.1
             if output?.mode == .cmyk, output?.profile == nil { preselect() }
         }
     }
@@ -90,9 +94,12 @@ struct ColorOutputSection: View, Localizing {
                 Text(tr("The printer asks for the profile %@.", printerProfile))
                 switch candidate {
                 case let .bundled(profile)?:
-                    if output?.profile?.id != profile.id, let data = ICCProfileSources.bundledData(profile) {
-                        Button(tr("Use %@", ICCProfileInfo(data)?.name ?? profile.filename)) {
-                            use(data, named: profile.filename, id: profile.id)
+                    if output?.profile?.id != profile.id,
+                       let entry = ICCProfileSources.bundledEntries.first(where: { $0.profile == profile }) {
+                        Button(tr("Use %@", entry.info.name)) {
+                            if let data = ICCProfileSources.bundledData(profile) {
+                                use(data, named: profile.filename, id: profile.id)
+                            }
                         }
                     }
                 case let .installed(profile)?:
@@ -101,10 +108,15 @@ struct ColorOutputSection: View, Localizing {
                     }
                 case .eci?:
                     if output?.profile?.id != ECIProfile.id {
-                        if psoInstalled, let data = ECIProfile.installedData() {
-                            Button(tr("Use %@", ECIProfile.expectedName)) { use(data, named: ECIProfile.profileFilename, id: ECIProfile.id) }
+                        if psoInstalled {
+                            Button(tr("Use %@", ECIProfile.expectedName)) {
+                                if let data = ECIProfile.installedData() {
+                                    use(data, named: ECIProfile.profileFilename, id: ECIProfile.id)
+                                }
+                            }
                         } else {
                             Button(tr("Download PSO Coated v3 from ECI…"), action: downloadPSO)
+                                .disabled(downloading)
                         }
                     }
                 case nil:
@@ -118,19 +130,28 @@ struct ColorOutputSection: View, Localizing {
     }
 
     @ViewBuilder private var profileMenu: some View {
-        let bundled = ICCProfileSources.bundled.compactMap { profile in ICCProfileSources.bundledData(profile).map { (profile, $0) } }
+        let bundled = ICCProfileSources.bundledEntries
         if !bundled.isEmpty {
             Section(tr("Included with Paper & Grain")) {
-                ForEach(bundled, id: \.0) { profile, data in
-                    Button(ICCProfileInfo(data)?.name ?? profile.filename) { use(data, named: profile.filename, id: profile.id) }
+                ForEach(bundled, id: \.profile) { entry in
+                    Button(entry.info.name) {
+                        if let data = ICCProfileSources.bundledData(entry.profile) {
+                            use(data, named: entry.profile.filename, id: entry.profile.id)
+                        }
+                    }
                 }
             }
         }
         Section("ECI") {
-            if psoInstalled, let data = ECIProfile.installedData() {
-                Button("PSO Coated v3") { use(data, named: ECIProfile.profileFilename, id: ECIProfile.id) }
+            if psoInstalled {
+                Button("PSO Coated v3") {
+                    if let data = ECIProfile.installedData() {
+                        use(data, named: ECIProfile.profileFilename, id: ECIProfile.id)
+                    }
+                }
             } else {
                 Button(tr("Download PSO Coated v3 from ECI…"), action: downloadPSO)
+                    .disabled(downloading)
             }
         }
         if !installed.isEmpty {
@@ -189,13 +210,16 @@ struct ColorOutputSection: View, Localizing {
     }
 
     private func downloadPSO() {
+        guard !downloading else { return }
         downloading = true
         problem = nil
         Task {
             do {
                 let data = try await ECIProfile.install()
                 psoInstalled = true
-                use(data, named: ECIProfile.profileFilename, id: ECIProfile.id)
+                if output?.mode == .cmyk {
+                    use(data, named: ECIProfile.profileFilename, id: ECIProfile.id)
+                }
             } catch {
                 problem = error.localizedDescription + " "
                     + tr("Download it by hand from eci.org and use Choose ICC Profile….")

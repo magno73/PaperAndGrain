@@ -155,7 +155,9 @@ final class CMYKConverter: @unchecked Sendable {
 
     /// CIELAB (D50) of an sRGB color, through ColorSync.
     func lab(red: Double, green: Double, blue: Double) -> (L: Double, a: Double, b: Double) {
+        lock.lock()
         let lab = Self.run(toLab, [Float(red), Float(green), Float(blue)], inChannels: 3, outChannels: 3)
+        lock.unlock()
         return (Double(lab[0]) * 100, Double(lab[1]) * 255 - 128, Double(lab[2]) * 255 - 128)
     }
 
@@ -184,8 +186,13 @@ final class CMYKConverter: @unchecked Sendable {
         let components: [CGFloat]
         if let known {
             components = known
-        } else if blackOnly && isNeutral(red: red, green: green, blue: blue) {
-            components = [0, 0, 0, CGFloat(blackInk(lightness: lab(red: red, green: green, blue: blue).L))]
+        } else if blackOnly {
+            let value = lab(red: red, green: green, blue: blue)
+            if hypot(value.a, value.b) <= Self.neutralChroma {
+                components = [0, 0, 0, CGFloat(blackInk(lightness: value.L))]
+            } else {
+                components = cmyk(red: red, green: green, blue: blue).map { CGFloat($0) }
+            }
         } else {
             components = cmyk(red: red, green: green, blue: blue).map { CGFloat($0) }
         }
@@ -258,13 +265,16 @@ final class CMYKConverter: @unchecked Sendable {
         lab(fromXYZ: fastXYZ(r, g, b))
     }
 
+    private static let srgbLinearTable: [Double] = (0..<256).map { v in
+        let c = Double(v) / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
     /// XYZ (D50, Bradford) of 8-bit sRGB by the formula.
     private static func fastXYZ(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> (Double, Double, Double) {
-        func linear(_ v: UInt8) -> Double {
-            let c = Double(v) / 255
-            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        let (lr, lg, lb) = (linear(r), linear(g), linear(b))
+        let lr = srgbLinearTable[Int(r)]
+        let lg = srgbLinearTable[Int(g)]
+        let lb = srgbLinearTable[Int(b)]
         let x = 0.4360747 * lr + 0.3850649 * lg + 0.1430804 * lb
         let y = 0.2225045 * lr + 0.7168786 * lg + 0.0606169 * lb
         let z = 0.0139322 * lr + 0.0971045 * lg + 0.7141733 * lb
@@ -281,7 +291,11 @@ final class CMYKConverter: @unchecked Sendable {
                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let rgba = source.data, let cmyk = output.data else { return nil }
         source.interpolationQuality = .none
-        source.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        // Composite transparent PNGs onto white paper rather than zero-filled black.
+        source.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        source.fill(rect)
+        source.draw(image, in: rect)
         let strip = 128
         let count = width * strip
         // Seven planes in one allocation: R, G, B in, C, M, Y, K out.

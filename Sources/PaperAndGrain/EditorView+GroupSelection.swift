@@ -195,8 +195,8 @@ extension EditorView {
 
     /// ⌘A: every object on the page, when the canvas has the focus and nothing is typed.
     func selectAllObjects() -> Bool {
-        guard editorInput.target == .canvas, coverSide == nil, cropSession == nil, inlineEditingBox == nil,
-              editingEditorial == nil, let page else { return false }
+        guard browsingSpread == nil, editorInput.target == .canvas, coverSide == nil, cropSession == nil,
+              inlineEditingBox == nil, editingEditorial == nil, let page else { return false }
         setSelection(selectableObjects(on: page).map(\.layer), on: page)
         return true
     }
@@ -205,7 +205,8 @@ extension EditorView {
 
     /// A press on blank paper of a page can start a selection rectangle.
     func canBeginMarquee(at point: CGPoint) -> Bool {
-        guard coverSide == nil, cropSession == nil, mapAdjust == nil, inlineEditingBox == nil, editingEditorial == nil,
+        guard browsingSpread == nil, coverSide == nil, cropSession == nil, mapAdjust == nil,
+              inlineEditingBox == nil, editingEditorial == nil,
               dropFrames[.canvasViewport]?.contains(point) == true, !isCanvasControl(point) else { return false }
         return pageUnder(point).map { canvasTarget(at: point, on: .canvasPage($0.id)) == .paper } ?? false
     }

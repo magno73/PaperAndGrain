@@ -384,6 +384,7 @@ extension EditorView {
 
     func deletePage() {
         guard let index else { return }
+        cropSession = nil
         endInlineTextEditing()
         editPages(tr("Delete Page")) { $0.remove(at: index) }
         selection = book.pages.isEmpty ? nil : book.pages[min(index, book.pages.count - 1)].id

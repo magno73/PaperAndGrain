@@ -528,6 +528,10 @@ struct EditorView: View, Localizing {
         .onChange(of: book) {
             recheckIssues()
             pruneGroupSelection()
+            pruneCropSession()
+        }
+        .onChange(of: proofProfileUsable) { _, usable in
+            if !usable { proofColors = false }
         }
         .onChange(of: canvasGroup) { groupDrag.resetAll() }
         .onChange(of: selection) { selectionChanged() }
@@ -585,6 +589,7 @@ struct EditorView: View, Localizing {
         CanvasDeleteShortcut(onDelete: deleteEditorSelection, onDeselect: deselectCanvas,
                                  onNudge: handleArrowKey, onClick: { selectObject(at: $0, modifiers: $1) },
                                  onPointerDown: { point in
+                guard browsingSpread == nil else { return }
                 groupDrag.resetAll()
                 if dropFrames[.canvasViewport]?.contains(point) == true {
                     editorInput.target = .canvas
@@ -605,6 +610,21 @@ struct EditorView: View, Localizing {
     func selectionChanged() {
         groupDrag.resetAll()
         if let session = mapAdjust, session.pageID != selection { endMapAdjust() }
+    }
+
+    func pruneCropSession() {
+        guard let session = cropSession else { return }
+        switch session.surface {
+        case let .cover(front):
+            let side: CoverSide = front ? .front : .back
+            if coverPhotoID(side) != session.photoID { cropSession = nil }
+        case let .canvasPage(pageID):
+            if book.pages.first(where: { $0.id == pageID })?.photoIDs.contains(session.photoID) != true {
+                cropSession = nil
+            }
+        default:
+            cropSession = nil
+        }
     }
 
     /// `proof: false` keeps sRGB where the soft proof does not belong, such as the Compare sheet.
@@ -1039,7 +1059,9 @@ struct EditorPreview<Placeholder: View>: View {
         GeometryReader { geometry in
             let request = Self.sized(live, frame: geometry.size, zoom: crop.zoom, scale: displayScale)
             Group {
-                if let image, displayedURL == request.url {
+                if fileIsMissing || missingURL == request.url {
+                    MissingPhotoPlaceholder(label: missingLabel)
+                } else if let image, displayedURL == request.url {
                     let frame = crop.imageRect(for: image.size, in: CGRect(origin: .zero, size: geometry.size), fills: fills)
                     Image(nsImage: image)
                         .resizable()
@@ -1047,8 +1069,6 @@ struct EditorPreview<Placeholder: View>: View {
                         .position(x: frame.midX, y: frame.midY)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                } else if missingURL == request.url {
-                    MissingPhotoPlaceholder(label: missingLabel)
                 } else {
                     placeholder()
                 }

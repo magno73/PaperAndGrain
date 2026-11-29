@@ -291,13 +291,13 @@ struct CaptionSetter {
         if high - low < 12 { (low, high) = (visible.minX, visible.maxX) }
         let textHeight = height(photo, overPhoto: true, width: high - low)
         let bottomBand = { () -> (CGRect, CGRect) in
-            let bottom = min(visible.maxY - padding, self.safe.maxY)
+            let bottom = min(visible.maxY - padding, max(visible.minY + textHeight, self.safe.maxY))
             let top = bottom - textHeight
             return (CGRect(x: low, y: top, width: high - low, height: textHeight),
                     CGRect(x: visible.minX, y: top - padding, width: visible.width, height: visible.maxY - top + padding))
         }
         let topBand = { () -> (CGRect, CGRect) in
-            let top = max(visible.minY + padding, self.safe.minY)
+            let top = max(visible.minY + padding, min(visible.maxY - textHeight, self.safe.minY))
             return (CGRect(x: low, y: top, width: high - low, height: textHeight),
                     CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: top + textHeight + padding - visible.minY))
         }
@@ -310,6 +310,7 @@ struct CaptionSetter {
         if high - low < 12 { clear = true }
         let fits = clear && !entry.cut && textHeight <= visible.height / 2
             && bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame)
+            && visible.insetBy(dx: -0.5, dy: -0.5).contains(frame)
         return PageComposition.Caption(photoID: photo.id, frame: frame, band: band, text: entry.text,
                                        position: .inside, fits: fits)
     }

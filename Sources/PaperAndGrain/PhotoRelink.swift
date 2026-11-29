@@ -60,7 +60,7 @@ enum PhotoRelink {
                 let sameSize = read.filter { $0.1?.width == photo.pixelWidth && $0.1?.height == photo.pixelHeight }
                 let sameDate = read.filter { entry in
                     guard let wantedDate = photo.capturedAt, let date = entry.1?.date else { return false }
-                    return date == wantedDate
+                    return abs(date.timeIntervalSince(wantedDate)) <= 1.0
                 }
                 if sameSize.count == 1 { result.matches[photo.id] = sameSize[0].0 }
                 else if sameDate.count == 1 { result.matches[photo.id] = sameDate[0].0 }

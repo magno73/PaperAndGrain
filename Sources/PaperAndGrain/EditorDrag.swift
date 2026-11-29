@@ -49,15 +49,18 @@ struct LibraryPhotoFrames: Equatable, PreferenceKey {
 
     var viewport: CGRect? = nil
     var tiles: [UUID: CGRect] = [:]
+    var excluded: [CGRect] = []
 
     static func reduce(value: inout Self, nextValue: () -> Self) {
         let next = nextValue()
         value.viewport = next.viewport ?? value.viewport
         value.tiles.merge(next.tiles, uniquingKeysWith: { _, latest in latest })
+        value.excluded.append(contentsOf: next.excluded)
     }
 
     func photo(at point: CGPoint) -> UUID? {
         guard viewport?.contains(point) == true else { return nil }
+        guard !excluded.contains(where: { $0.contains(point) }) else { return nil }
         return tiles.first { $0.value.contains(point) }?.key
     }
 }
@@ -79,6 +82,16 @@ extension View {
                 Color.clear.preference(key: LibraryPhotoFrames.self,
                                        value: id.map { LibraryPhotoFrames(tiles: [$0: frame]) }
                                            ?? LibraryPhotoFrames(viewport: frame))
+            }
+        }
+    }
+
+    func libraryHitExclusion() -> some View {
+        background {
+            GeometryReader { geometry in
+                let frame = geometry.frame(in: .named(EditorDropTarget.coordinateSpace))
+                Color.clear.preference(key: LibraryPhotoFrames.self,
+                                       value: LibraryPhotoFrames(excluded: [frame]))
             }
         }
     }

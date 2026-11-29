@@ -68,6 +68,7 @@ extension EditorView {
                 .padding(3)
         }
         .buttonStyle(.plain)
+        .libraryHitExclusion()
         .help(open ? tr("Hide the similar photos") : tr("Show the similar photos"))
         // The tile is one accessibility element; its action and value carry the badge.
         .accessibilityHidden(true)
@@ -112,6 +113,11 @@ extension EditorView {
                                               placementKey: coverPlacementKey(side), previous: before, name: name)
             }
         }
+        if let session = cropSession, others.contains(session.photoID) { cropSession = nil }
+        if let sel = canvasPhotoSelection, others.contains(sel.photoID) {
+            canvasPhotoSelection = CanvasPhotoSelection(surface: sel.surface, photoID: chosen)
+        }
+        if let sel = selectedPhoto, others.contains(sel) { selectedPhoto = chosen }
     }
 
     func captionCarry(_ chosen: UUID, replacing others: [UUID]) -> SimilarPhotos.CaptionCarry {

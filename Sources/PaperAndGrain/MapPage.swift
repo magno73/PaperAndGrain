@@ -56,7 +56,10 @@ struct MapLabel: Codable, Hashable, Sendable {
     var hidden: Bool? = nil
 
     static func key(for coordinate: MapCoordinate) -> String {
-        String(format: "%.2f,%.2f", locale: Locale(identifier: "en_US_POSIX"), coordinate.latitude, coordinate.longitude)
+        let lat = (coordinate.latitude * 100).rounded() / 100
+        let lon = (coordinate.longitude * 100).rounded() / 100
+        return String(format: "%.2f,%.2f", locale: Locale(identifier: "en_US_POSIX"),
+                      lat == 0 ? 0 : lat, lon == 0 ? 0 : lon)
     }
 }
 
@@ -137,7 +140,7 @@ extension BookPage: Codable {
 /// A map laid out on a page, in the page's points. `PageComposition.map` holds it for every surface.
 struct MapComposition {
     struct Place: Identifiable {
-        var id: String { key }
+        let id: String
         let key: String
         let coordinate: MapCoordinate
         let point: CGPoint
@@ -191,7 +194,23 @@ struct MapComposition {
     static func locatedPhotos(_ book: Book, settings: PageMap) -> [(photo: BookPhoto, coordinate: MapCoordinate)] {
         var used = Set<UUID>()
         if settings.resolvedPhotos == .placed {
-            for page in book.pages { used.formUnion(page.photoIDs) }
+            for page in book.pages {
+                if let arrangement = page.arrangement {
+                    for (index, id) in page.photoIDs.enumerated()
+                    where index < arrangement.photoCapacity || page.photoPlacements?[id]?.frame != nil {
+                        used.insert(id)
+                    }
+                } else {
+                    switch page.layout {
+                    case .fullPage, .fullSpread:
+                        if let first = page.photoIDs.first { used.insert(first) }
+                    case .text:
+                        for id in page.photoIDs where page.photoPlacements?[id]?.frame != nil { used.insert(id) }
+                    case .gallery, .mixed:
+                        used.formUnion(page.photoIDs)
+                    }
+                }
+            }
             if let cover = book.cover { used.formUnion([cover.frontPhotoID, cover.backPhotoID].compactMap { $0 }) }
         }
         let photos = book.photos.enumerated().filter { settings.resolvedPhotos == .all || used.contains($0.element.id) }
@@ -309,9 +328,13 @@ struct MapComposition {
         }
         let frames = MapGeometry.placeLabels(dots: named.map(\.point), sizes: sizes, importance: named.map(\.count),
                                              frame: frame.insetBy(dx: 2, dy: 2), dotRadius: Self.dotRadius, gap: 3)
+        var seenKeys: [String: Int] = [:]
         places = named.indices.map { index in
             let item = named[index]
-            return Place(key: item.key, coordinate: item.coordinate, point: item.point, photoCount: item.count,
+            let count = seenKeys[item.key, default: 0]
+            seenKeys[item.key] = count + 1
+            let uniqueID = count == 0 ? item.key : "\(item.key)#\(count)"
+            return Place(id: uniqueID, key: item.key, coordinate: item.coordinate, point: item.point, photoCount: item.count,
                          suggestedName: item.suggested, name: item.name,
                          label: frames[index] == nil ? nil : texts[index], labelFrame: frames[index])
         }
@@ -441,8 +464,8 @@ final class MapShapeCache: @unchecked Sendable {
         lock.unlock()
         let shapes = Self.make(world: world, region: region, frame: frame, borders: borders, reach: reach)
         lock.lock()
+        if entries[key] == nil { order.append(key) }
         entries[key] = shapes
-        order.append(key)
         if order.count > capacity { entries.removeValue(forKey: order.removeFirst()) }
         lock.unlock()
         return shapes
@@ -452,9 +475,13 @@ final class MapShapeCache: @unchecked Sendable {
                      reach: CGFloat = 2) -> MapShapes {
         // A little outside the frame, so clipped edges never show; the drawing clips to its own area.
         let limit = frame.insetBy(dx: -reach, dy: -reach)
+        let padX = frame.width > 0 ? Double(reach / frame.width) * region.width : 0
+        let padY = frame.height > 0 ? Double(reach / frame.height) * region.height : 0
+        let cullMinX = region.minX - padX, cullMaxX = region.maxX + padX
+        let cullMinY = region.minY - padY, cullMaxY = region.maxY + padY
         func offsets(_ shape: MapGeography.Shape) -> [Double] {
-            [-360.0, 0, 360].filter { shape.maxLongitude + $0 >= region.minX && shape.minLongitude + $0 <= region.maxX }
-                .filter { _ in MapGeometry.mercatorY(shape.maxLatitude) >= region.minY && MapGeometry.mercatorY(shape.minLatitude) <= region.maxY }
+            [-360.0, 0, 360].filter { shape.maxLongitude + $0 >= cullMinX && shape.minLongitude + $0 <= cullMaxX }
+                .filter { _ in MapGeometry.mercatorY(shape.maxLatitude) >= cullMinY && MapGeometry.mercatorY(shape.minLatitude) <= cullMaxY }
         }
         func project(_ shape: MapGeography.Shape, _ offset: Double) -> [CGPoint] {
             shape.points.map { region.point(x: $0.longitude + offset, y: MapGeometry.mercatorY($0.latitude), in: frame) }

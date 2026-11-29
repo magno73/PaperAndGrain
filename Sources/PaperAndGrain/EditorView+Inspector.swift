@@ -216,7 +216,7 @@ extension EditorView {
                             get: { self.page?.textPlacement ?? .below },
                             set: { placement in
                                 guard let index else { return }
-                                book.pages[index].textPlacement = placement
+                                editPages(tr("Text Position")) { $0[index].textPlacement = placement }
                             }
                         )) {
                             Text(tr("Below")).tag(PageTextPlacement.below)

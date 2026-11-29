@@ -144,7 +144,8 @@ enum PhotoLibrary {
         let originalName = PHAssetResource.assetResources(for: asset).first?.originalFilename
         var imported = try LocalImages.store(
             data, preferredExtension: type.flatMap { UTType($0)?.preferredFilenameExtension },
-            name: originalName ?? "Foto", sourceID: photo.id, date: photo.capturedAt, in: directory
+            name: originalName ?? L10n.string("Photo", language: L10n.interfaceLanguage),
+            sourceID: photo.id, date: photo.capturedAt, in: directory
         )
         if let coordinate = asset.location?.coordinate, CLLocationCoordinate2DIsValid(coordinate) {
             imported.location = PhotoLocation(name: imported.location?.name, latitude: coordinate.latitude,
@@ -215,15 +216,16 @@ enum LocalImages {
         return image.photo(name: name, sourceID: sourceID, date: date, filename: filename)
     }
 
-    /// Checks the image from its header, then copies the file into the book without reading it whole.
+    /// Checks the image from its header, then copies the resolved regular file into the book without reading it whole.
     static func storeFile(_ url: URL, name: String, in directory: URL) throws -> BookPhoto {
-        let suffix = url.pathExtension.isEmpty ? nil : url.pathExtension.lowercased()
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        let resolved = url.resolvingSymlinksInPath()
+        let suffix = resolved.pathExtension.isEmpty ? nil : resolved.pathExtension.lowercased()
+        guard let source = CGImageSourceCreateWithURL(resolved as CFURL, nil),
               let image = ImageHeader(source, preferredExtension: suffix)
         else { throw AppError.imageUnavailable(name: name) }
         let filename = UUID().uuidString + "." + image.suffix
         let destination = BookStorage.assetURL(filename: filename, in: directory)
-        try FileManager.default.copyItem(at: url, to: destination)
+        try FileManager.default.copyItem(at: resolved, to: destination)
         // A copy keeps the source's permissions; the book must be able to manage its own files.
         try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.path)
         return image.photo(name: name, sourceID: nil, date: nil, filename: filename)
@@ -310,8 +312,14 @@ enum LocalImages {
     fileprivate static func exifDate(from props: [CFString: Any]) -> Date? {
         guard let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
               let value = exif[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        let offset = (exif[kCGImagePropertyExifOffsetTimeOriginal] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        if let offset, !offset.isEmpty {
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ssXXXXX"
+            if let dated = formatter.date(from: value + offset) { return dated }
+        }
         formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
         return formatter.date(from: value)
     }

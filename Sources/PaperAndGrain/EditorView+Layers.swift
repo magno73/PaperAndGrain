@@ -57,7 +57,8 @@ extension EditorView {
 
     /// Selects the object under a secondary click and returns the menu for it.
     func canvasMenu(at point: CGPoint) -> [EditorMenuEntry]? {
-        guard dropFrames[.canvasViewport]?.contains(point) == true, !isCanvasControl(point), cropSession == nil
+        guard browsingSpread == nil, dropFrames[.canvasViewport]?.contains(point) == true,
+              !isCanvasControl(point), cropSession == nil
         else { return nil }
         // A secondary click on a member of a selection of several acts on all of them.
         if canvasGroup.isActive, let (leaf, target) = pageTarget(at: point), let layer = layer(for: target),
@@ -92,7 +93,7 @@ extension EditorView {
                 entries += layerEntries(layer)
                 entries += [
                     .separator,
-                    EditorMenuEntry(tr("Remove from Page")) { _ = remove(id, from: leaf.id) },
+                    EditorMenuEntry(tr("Remove from Page")) { _ = deleteCanvasPhoto(id, from: leaf.id) },
                     .separator
                 ]
             case let .textBox(id):

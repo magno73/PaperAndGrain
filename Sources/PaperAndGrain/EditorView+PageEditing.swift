@@ -76,18 +76,28 @@ extension EditorView {
 
     /// New pages carry a page template; nil is the automatic gallery.
     func insert(arrangement: PageArrangement?, layout: PageLayout = .gallery, at position: Int? = nil) {
+        let previousSelection = selection
         var newPage = BookPage(layout: arrangement?.layout ?? layout)
         newPage.arrangement = arrangement
         let insertionIndex = position ?? index.map { $0 + 1 } ?? book.pages.endIndex
         editPages(tr("Insert Page")) { $0.insert(newPage, at: insertionIndex) }
+        if let previousSelection, let undoManager {
+            undoTarget.registerSelection(undoManager, binding: $selection, book: $book, bookID: book.id,
+                                         restoring: previousSelection, then: newPage.id)
+        }
         select(newPage)
         inspector = .page
     }
 
     func insertTitlePage() {
+        let previousSelection = selection
         var titlePage = BookPage(layout: .text, heading: book.title)
         titlePage.arrangement = .textOnly
         editPages(tr("Insert Title Page")) { $0.insert(titlePage, at: 0) }
+        if let previousSelection, let undoManager {
+            undoTarget.registerSelection(undoManager, binding: $selection, book: $book, bookID: book.id,
+                                         restoring: previousSelection, then: titlePage.id)
+        }
         select(titlePage)
         inspector = .page
     }

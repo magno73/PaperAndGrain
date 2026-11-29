@@ -205,6 +205,7 @@ struct EditorialTypographyControls: View, Localizing {
                     if isEditing { sizeBeforeEditing = style?.pointSize }
                     if wasEditing && !isEditing { commitSize() }
                 }
+                .onDisappear { commitSize() }
                 .onExitCommand {
                     if updatesSizeWhileTyping { set(\.pointSize, to: sizeBeforeEditing) }
                     sizeDraft = nil

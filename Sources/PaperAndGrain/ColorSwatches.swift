@@ -44,8 +44,9 @@ struct ColorSwatches: View {
 
     static func rgb(_ color: Color) -> UInt32? {
         guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return nil }
-        return (UInt32((rgb.redComponent * 255).rounded()) << 16)
-            | (UInt32((rgb.greenComponent * 255).rounded()) << 8)
-            | UInt32((rgb.blueComponent * 255).rounded())
+        let r = rgb.redComponent, g = rgb.greenComponent, b = rgb.blueComponent
+        guard r.isFinite, g.isFinite, b.isFinite else { return nil }
+        let clamp: (CGFloat) -> UInt32 = { UInt32((min(1, max(0, $0)) * 255).rounded()) }
+        return (clamp(r) << 16) | (clamp(g) << 8) | clamp(b)
     }
 }

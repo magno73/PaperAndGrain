@@ -38,7 +38,7 @@ final class SpellingTests: XCTestCase {
         photo.caption = "Tramonto a Swakopmund con un cielo sbagliatto"
         photo.location = PhotoLocation(name: "Swakopmund", latitude: -22.6, longitude: 14.5)
         let box = PageTextBox(text: "Seen at the markett in Windhoek", frame: PageRect(x: 0.1, y: 0.1, width: 0.4, height: 0.2))
-        var page = BookPage(photoIDs: [photo.id], text: "Una giornata bellisima nel deserto", heading: "Namibia")
+        var page = BookPage(layout: .mixed, photoIDs: [photo.id], text: "Una giornata bellisima nel deserto", heading: "Namibia")
         page.textBoxes = [box]
         var book = Book(title: "Namibia", photos: [photo], pages: [page])
         book.cover = BookCover(title: "Namibia", backText: "Grazie per aver viaggiatto con noi")

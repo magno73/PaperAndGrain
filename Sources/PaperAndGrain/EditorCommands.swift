@@ -270,13 +270,26 @@ struct PaneResizeHandle: View {
     let range: ClosedRange<Double>
     let label: String
     @State private var start: Double?
+    @State private var hovering = false
 
     var body: some View {
         Color.clear
             .frame(width: 8)
             .contentShape(Rectangle())
             .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                if inside, !hovering {
+                    hovering = true
+                    NSCursor.resizeLeftRight.push()
+                } else if !inside, hovering {
+                    hovering = false
+                    NSCursor.pop()
+                }
+            }
+            .onDisappear {
+                if hovering {
+                    hovering = false
+                    NSCursor.pop()
+                }
             }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)

@@ -106,6 +106,9 @@ enum BookStorage {
             guard lstat(path, &entry) == 0 else { succeeded = false; return }
             let type = entry.st_mode & S_IFMT
             guard type == S_IFDIR || type == S_IFREG else { return }
+            if (entry.st_flags & UInt32(UF_IMMUTABLE)) != 0 {
+                if lchflags(path, entry.st_flags & ~UInt32(UF_IMMUTABLE)) != 0 { succeeded = false }
+            }
             let mode = entry.st_mode & 0o7777
             let wanted = mode | S_IWUSR | (type == S_IFDIR ? S_IRUSR | S_IXUSR : 0)
             if wanted != mode, chmod(path, wanted) != 0 { succeeded = false }

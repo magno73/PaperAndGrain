@@ -184,10 +184,24 @@ struct BookSettingsView: View, Localizing {
         return profile.size(matching: format) ?? stored ?? profile.sizes.first
     }
 
-    /// Keeps the saved size in step with the book's size, so a size change never leaves a stale choice.
+    /// Keeps the saved size in step with the book's size, so a size change never leaves a stale choice
+    /// or non-editable fixed measures from a previous size.
     private func syncSize() {
         guard let profile = chosenProfile, let size = chosenSize, size.matches(format) else { return }
-        if printProfile.profileSizeID != size.id, profile.size(size.id) != nil { printProfile.profileSizeID = size.id }
+        if printProfile.profileSizeID != size.id, profile.size(size.id) != nil {
+            printProfile.profileSizeID = size.id
+            pruneNonEditableMeasures(profile: profile, size: size)
+        }
+    }
+
+    private func pruneNonEditableMeasures(profile: PrintProfile, size: PrintProfile.Size) {
+        guard var measures = printProfile.profileMeasures else { return }
+        let plan = PrintPlan(profile: profile, sizeID: size.id, paperID: printProfile.profilePaperID)
+        let editable = Set(plan.editableMeasures(for: previewBook))
+        for measure in PrintMeasure.allCases where !editable.contains(measure) {
+            measures[measure] = nil
+        }
+        printProfile.profileMeasures = measures == PrintMeasures() ? nil : measures
     }
 
     /// A field for a measure the author can type: one given per order, or a computed one to replace.
@@ -218,6 +232,7 @@ struct BookSettingsView: View, Localizing {
             let size = parts.count == 2 ? profile?.size(parts[1]) : nil
             printProfile.choose(profile, size: size,
                                 paperID: profile?.id == printProfile.profileID ? printProfile.profilePaperID : nil)
+            if let profile, let size { pruneNonEditableMeasures(profile: profile, size: size) }
         })
     }
 

@@ -68,6 +68,7 @@ extension EditorView {
     }
 
     func togglePhoto(_ id: UUID) {
+        if cropSession?.photoID == id { cropSession = nil } else { finishCrop() }
         canvasPhotoSelection = nil
         if let coverSide {
             setCoverPhoto(isOnCurrentPage(id) ? nil : id, side: coverSide)

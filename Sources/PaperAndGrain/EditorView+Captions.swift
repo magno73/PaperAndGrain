@@ -31,7 +31,9 @@ extension EditorView {
 
     /// Whether **Caption Photos on This Page** has something to fill on the page.
     func canCaptionPhotos(on leaf: BookPage) -> Bool {
-        leaf.photoIDs.contains { id in indexedPhoto(id).map { $0.printedCaption == nil && canFillCaption($0) } ?? false }
+        pageComposition(leaf).photos.contains { item in
+            item.photo.printedCaption == nil && canFillCaption(item.photo)
+        }
     }
 
     func fillCaption(_ photoID: UUID) {
@@ -45,14 +47,14 @@ extension EditorView {
         }
     }
 
-    /// The captions **Caption Photos on This Page** would write: photos on the page with no caption
+    /// The captions **Caption Photos on This Page** would write: visible photos on the page with no caption
     /// and a place or a date.
     func automaticCaptions(on leaf: BookPage) -> [UUID: String] {
         var result: [UUID: String] = [:]
-        for id in leaf.photoIDs {
-            guard let photo = indexedPhoto(id), photo.printedCaption == nil,
-                  let text = automaticCaption(for: photo) else { continue }
-            result[id] = text
+        for item in pageComposition(leaf).photos {
+            let photo = item.photo
+            guard photo.printedCaption == nil, let text = automaticCaption(for: photo) else { continue }
+            result[photo.id] = text
         }
         return result
     }

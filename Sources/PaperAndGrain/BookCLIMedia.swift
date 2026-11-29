@@ -509,6 +509,11 @@ enum BookCLIMedia {
             throw BookCLI.Failure("The \(mm(format.widthMM)) × \(mm(format.heightMM)) mm page is too small for its "
                 + "\(mm(margin)) mm margins. Lower printSettings.safeMM or enlarge the format")
         }
+        for (index, page) in book.pages.enumerated() where page.isMapPage {
+            if MapComposition.locatedPhotos(book, settings: page.map ?? PageMap()).isEmpty {
+                throw BookCLI.Failure("Page \(index + 1) is a map page with no located photos")
+            }
+        }
         guard let plan else { return }
         let profile = plan.profile
         let writes: PrintProfile.ColorMode = book.printSettings?.writesCMYK == true ? .cmyk : .srgb

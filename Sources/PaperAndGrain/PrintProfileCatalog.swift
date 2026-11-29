@@ -205,6 +205,12 @@ extension PrintProfile {
             for paper in papers { if let rules = paper.pages { pages(rules.over(interior.pages), "papers.\(paper.id).pages") } }
         }
         check(!color.accepts.isEmpty, "color.accepts is empty")
+        check(BookStorage.validFilename(files.interiorName), "files.interiorName must be a safe file name")
+        check(BookStorage.validFilename(files.coverName), "files.coverName must be a safe file name")
+        if files.arrangement == .separate {
+            check(files.interiorName.lowercased() != files.coverName.lowercased(),
+                  "files.interiorName and files.coverName must differ")
+        }
         edges(interior.bleed, "interior.bleed")
         edges(interior.safe, "interior.safe")
         check(!interior.safe.isTyped, "interior.safe must be fixed")
@@ -292,11 +298,14 @@ struct PrintPlan: Hashable, Sendable {
 
     var safe: PrintProfile.EdgeValues { profile.interior.safe.fixedValues }
 
-    /// The interior settings the export uses: the book's own with the product's bleed, layout and resolution.
+    /// The interior settings the export uses: the book's own with the product's bleed, safe margin, layout and resolution.
     func interiorSettings(for book: Book) -> PrintSettings {
         var settings = book.printSettings ?? PrintSettings()
         settings.spreads = profile.interior.layout == .spread
         settings.bleedMM = (interiorBleed(for: book) ?? profile.interior.bleed.fixedValues).largest
+        let requiredSafe = safe.largestOuter
+        settings.safeMM = book.printSettings?.profileID == profile.id
+            ? max(settings.safeMM, requiredSafe) : requiredSafe
         if let ppi = profile.interior.targetPPI { settings.targetPPI = ppi }
         return settings
     }

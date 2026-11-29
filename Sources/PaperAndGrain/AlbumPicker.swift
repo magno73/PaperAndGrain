@@ -228,6 +228,7 @@ struct AlbumPicker: View, Localizing {
         selected.removeAll()
         guard let album else {
             entries = []
+            loadingPhotos = false
             return
         }
         loadingPhotos = true

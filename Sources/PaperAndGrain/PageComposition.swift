@@ -270,7 +270,8 @@ struct PageComposition {
         let mapFillsTrim = page.arrangement == .map && [.essential, .berlinQuarter, .postcard].contains(book.template)
         let full = layout == .fullPage || layout == .fullSpread || page.arrangement?.isFullBleed == true || mapFillsTrim
         let style = book.editorialStyle
-        let safe = bounds.insetBy(dx: book.contentInsetPoints, dy: book.contentInsetPoints)
+        let safeInset = min(book.contentInsetPoints, max(0, min(bounds.width, bounds.height) / 2 - 1))
+        let safe = bounds.insetBy(dx: safeInset, dy: safeInset)
         rule = full ? nil : style.pageRule(in: safe)
         folio = (book.showPageNumbers ?? style.folio) && !full ? CGRect(x: safe.minX, y: safe.maxY + 6, width: 45, height: 20) : nil
         let mixed = layout == .mixed
@@ -640,7 +641,7 @@ struct BookCoverGeometry {
         bounds = CGRect(origin: .zero, size: size)
         let w = size.width
         let h = size.height
-        let inset = book.contentInsetPoints
+        let inset = min(book.contentInsetPoints, max(0, min(w, h) / 2 - 1))
         let panel = bounds.insetBy(dx: inset, dy: inset)
         let style = front && book.template != nil ? book.editorialStyle.coverStyle : book.editorialStyle
         let titleText = front ? book.cover?.title ?? book.title : book.cover?.backText ?? ""
@@ -664,7 +665,7 @@ struct BookCoverGeometry {
             }
             band = titleText.isEmpty ? nil : manual?.insetBy(dx: -4, dy: -4).intersection(bounds) ?? CGRect(x: front ? 0 : -bleed, y: bandTop, width: w + bleed, height: h - bandTop + bleed)
             automaticTitleFrame = titleText.isEmpty ? nil : CGRect(x: inset, y: bandTop + inset, width: panel.width,
-                                                          height: h - bandTop - 2 * inset)
+                                                          height: max(0, h - bandTop - 2 * inset))
             rule = nil
         } else {
             background = style.paper
@@ -693,7 +694,7 @@ struct BookCoverGeometry {
                     }
                     let titleY = picture.maxY + 22
                     automaticTitleFrame = CGRect(x: panel.minX, y: titleY, width: panel.width,
-                                        height: custom ? max(0, panel.maxY - titleY) : defaultHeight)
+                                        height: custom ? max(0, panel.maxY - titleY) : max(0, min(defaultHeight, panel.maxY - titleY)))
                 } else {
                     let titleY = panel.minY + (style.rule ? 16 : 0)
                     if needed > defaultHeight {
@@ -702,7 +703,7 @@ struct BookCoverGeometry {
                         picture.size.height = bottom - picture.minY
                     }
                     automaticTitleFrame = CGRect(x: panel.minX, y: titleY, width: panel.width,
-                                        height: custom ? max(0, min(panel.maxY, picture.minY) - titleY) : defaultHeight)
+                                        height: custom ? max(0, min(panel.maxY, picture.minY) - titleY) : max(0, min(defaultHeight, panel.maxY - titleY)))
                 }
                 automaticPhotoFrame = picture
             } else {

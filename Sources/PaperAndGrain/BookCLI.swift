@@ -91,15 +91,16 @@ enum BookCLI {
 
     static func run(_ args: [String]) async -> Int32 {
         // Messages and errors stay in English whatever Settings › Language says.
+        signal(SIGPIPE, SIG_IGN)
         L10n.useEnglishOnly()
         do {
             let output = try await executeExtended(args)
-            FileHandle.standardOutput.write(output + Data([10]))
+            try? FileHandle.standardOutput.write(contentsOf: output + Data([10]))
             return 0
         } catch {
             let message = error is DecodingError ? String(describing: error) : error.localizedDescription
             let data = try? encode(["error": message])
-            FileHandle.standardError.write((data ?? Data()) + Data([10]))
+            try? FileHandle.standardError.write(contentsOf: (data ?? Data()) + Data([10]))
             return 1
         }
     }

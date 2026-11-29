@@ -740,7 +740,7 @@ final class Workspace: ObservableObject {
         analysisProgress = (0, pending.count)
         analysisTask = Task {
             var failures = 0
-            var updated: [UUID: PhotoAnalysis] = [:]
+            var updated: [UUID: (filename: String, analysis: PhotoAnalysis)] = [:]
             for (offset, photo) in pending.enumerated() {
                 if Task.isCancelled || editorSession != session { break }
                 // Read from the current package: Save As may adopt a new one and retire a draft mid-run.
@@ -755,7 +755,7 @@ final class Workspace: ObservableObject {
                         )
                     }
                     if Task.isCancelled || editorSession != session { break }
-                    updated[photo.id] = result
+                    updated[photo.id] = (photo.filename, result)
                 } catch {
                     if Task.isCancelled { break }
                     failures += 1
@@ -779,7 +779,7 @@ final class Workspace: ObservableObject {
                 })
             }
             await save()
-            if failures > 0 {
+            if failures > 0, editorSession == session {
                 problem = L10n.format("Analysis failed for %lld photos. You can retry from the editor.",
                                       language: language, [failures])
             }
@@ -789,11 +789,13 @@ final class Workspace: ObservableObject {
     /// Lets tests wait for the photo analysis, including runs started for queued photos.
     var isAnalyzing: Bool { analysisTask != nil }
 
-    private func applyPhotoAnalysis(_ updated: [UUID: PhotoAnalysis]) {
+    private func applyPhotoAnalysis(_ updated: [UUID: (filename: String, analysis: PhotoAnalysis)]) {
         guard !updated.isEmpty else { return }
         var photos = book.photos
         for index in photos.indices {
-            if let analysis = updated[photos[index].id] { photos[index].analysis = analysis }
+            if let entry = updated[photos[index].id], photos[index].filename == entry.filename {
+                photos[index].analysis = entry.analysis
+            }
         }
         book.photos = photos
     }
@@ -932,7 +934,9 @@ final class Workspace: ObservableObject {
 
     @discardableResult
     func reopenLastBook() -> Task<Void, Never> {
-        guard directory == nil, let path = defaults.string(forKey: "lastBook") else { return Task {} }
+        guard directory == nil, openRequest == nil, !importing, let path = defaults.string(forKey: "lastBook") else {
+            return Task {}
+        }
         let url = URL(fileURLWithPath: path)
         let request = UUID()
         openRequest = request
@@ -1071,16 +1075,10 @@ final class Workspace: ObservableObject {
             let snapshot = book
             let identity = directoryIdentity
             let from = source
-            let locked: Bool
-            if case .readOnlyLocation? = readOnlyReason { locked = true } else { locked = false }
             do {
                 try await onSaveQueue {
                     try Self.validateLocation(from, identity: identity, title: snapshot.title)
-                    if locked {
-                        try Self.copyLockedPackage(Self.stamped(snapshot), from: from, to: destination)
-                    } else {
-                        try BookStorage.copy(Self.stamped(snapshot), from: from, to: destination)
-                    }
+                    try BookStorage.copy(Self.stamped(snapshot), from: from, to: destination)
                 }
             } catch {
                 if editorSession == session { problem = error.localizedDescription }
@@ -1098,27 +1096,8 @@ final class Workspace: ObservableObject {
         recordSaved(snapshot, generation: nextSaveGeneration())
         // Edits made while the package was copied are saved in the new place.
         if book != snapshot { scheduleSave() }
-        // The analysis follows the new location, so nothing reads from the draft any more.
-        if let draft { retireDraft(draft) }
-    }
-
-    /// A package without write permission keeps them when copied. Stage a writable copy next to the
-    /// destination first, then copy it as usual.
-    private nonisolated static func copyLockedPackage(_ book: Book, from source: URL, to destination: URL) throws {
-        let files = FileManager.default
-        let staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(UUID().uuidString)-source.papergrain", isDirectory: true)
-        defer { try? files.removeItem(at: staging) }
-        try files.copyItem(at: source, to: staging)
-        var items = [staging]
-        if let contents = files.enumerator(at: staging, includingPropertiesForKeys: nil) {
-            items += contents.compactMap { $0 as? URL }
-        }
-        for item in items {
-            let permissions = (try? files.attributesOfItem(atPath: item.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
-            try files.setAttributes([.posixPermissions: permissions | 0o200], ofItemAtPath: item.path)
-        }
-        try BookStorage.copy(book, from: staging, to: destination)
+        // Never trash a draft while an active PDF export is still reading assets from it.
+        if let draft, !exporting { retireDraft(draft) }
     }
 
     /// Save As for a book whose package is gone, for example on an ejected disk: writes the current
@@ -1180,27 +1159,35 @@ final class Workspace: ObservableObject {
 
     func exportPrint(language: String) {
         guard let directory, !book.pages.isEmpty, !exporting else { return }
-        let warnings = BookPDF.printWarnings(book, language: language)
+        let report = BookPDF.preflight(book, directory: directory, profile: .print)
+        let messages = (report.blockers + report.warnings).map { $0.message(language: language) }
+        let blocked = !report.blockers.isEmpty
         func chooseDestination() {
             let panel = NSSavePanel()
             panel.message = L10n.string("Choose where to create the PDF folder", language: language)
             panel.nameFieldStringValue = safeFilename(book.title) + L10n.string(" – Print", language: language)
             chooseExportDestination(panel, from: directory, request: .printPackage)
         }
-        guard !warnings.isEmpty else {
+        guard !messages.isEmpty else {
             chooseDestination()
             return
         }
         let check = NSAlert()
         check.messageText = L10n.string("Print Check", language: language)
-        let lines = warnings.prefix(8).joined(separator: "\n")
-        let suffix = warnings.count > 8 ? "\n… +\(warnings.count - 8)" : ""
+        let lines = messages.prefix(8).joined(separator: "\n")
+        let suffix = messages.count > 8 ? "\n… +\(messages.count - 8)" : ""
         check.informativeText = lines + suffix
-        check.addButton(withTitle: L10n.string("Continue", language: language))
-        check.addButton(withTitle: L10n.string("Cancel", language: language))
+        if blocked {
+            check.alertStyle = .warning
+            check.addButton(withTitle: L10n.string("Cancel", language: language))
+        } else {
+            check.addButton(withTitle: L10n.string("Continue", language: language))
+            check.addButton(withTitle: L10n.string("Cancel", language: language))
+        }
         let origin = documentLocation
         EditorFilePanels.present(check) { [weak self] response in
-            guard let self, self.documentLocation == origin, !self.exporting, response == .alertFirstButtonReturn
+            guard let self, self.documentLocation == origin, !self.exporting,
+                  !blocked, response == .alertFirstButtonReturn
             else { return }
             chooseDestination()
         }
