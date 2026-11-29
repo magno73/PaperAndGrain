@@ -452,7 +452,7 @@ final class DocumentReleaseTests: XCTestCase {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             guard Date() < deadline else { return XCTFail("Timed out waiting for the workspace") }
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(2))
         }
     }
 

@@ -44,23 +44,35 @@ final class FilmCube: Sendable {
     }
 
     func sample(_ color: FilmRGB) -> FilmRGB {
-        let position = simd_clamp((color-low)*scale, .zero, RGB(repeating:Float(size-1)))
-        let ix = min(Int(position.x),size-2)
-        let iy = min(Int(position.y),size-2)
-        let iz = min(Int(position.z),size-2)
-        let fraction = position - RGB(Float(ix),Float(iy),Float(iz))
-        let n = size
-        let base = ix + n*(iy+n*iz)
-        func row(_ offset: Int) -> SIMD4<Float> {
-            let a = samples[base+offset]
-            return a + (samples[base+offset+1]-a)*fraction.x
+        samples.withUnsafeBufferPointer { buffer in
+            Self.sample(color, samples: buffer, size: size, low: low, scale: scale)
         }
-        let lower = row(0), upper = row(n*n)
-        let a = lower + (row(n)-lower)*fraction.y
-        let b = upper + (row(n*n+n)-upper)*fraction.y
-        let mix = a + (b-a)*fraction.z
+    }
+
+    @inline(__always)
+    static func sample(_ color: FilmRGB, samples: UnsafeBufferPointer<SIMD4<Float>>,
+                       size: Int, low: FilmRGB, scale: FilmRGB) -> FilmRGB {
+        let position = simd_clamp((color - low) * scale, .zero, RGB(repeating: Float(size - 1)))
+        let ix = min(Int(position.x), size - 2)
+        let iy = min(Int(position.y), size - 2)
+        let iz = min(Int(position.z), size - 2)
+        let fraction = position - RGB(Float(ix), Float(iy), Float(iz))
+        let n = size
+        let base = ix + n * (iy + n * iz)
+        @inline(__always)
+        func row(_ offset: Int) -> SIMD4<Float> {
+            let a = samples[base + offset]
+            return a + (samples[base + offset + 1] - a) * fraction.x
+        }
+        let lower = row(0), upper = row(n * n)
+        let a = lower + (row(n) - lower) * fraction.y
+        let b = upper + (row(n * n + n) - upper) * fraction.y
+        let mix = a + (b - a) * fraction.z
         return FilmRGB(mix.x, mix.y, mix.z)
     }
+
+    var domainLow: FilmRGB { low }
+    var domainScale: FilmRGB { scale }
 }
 
 enum FilmRenderer {
@@ -93,7 +105,9 @@ enum FilmRenderer {
     }
 
     private static func parseCube(_ url: URL) throws -> FilmCube {
-        let file = try String(contentsOf: url, encoding: .utf8)
+        let rawData = try Data(contentsOf: url)
+        var file = String(data: rawData, encoding: .utf8) ?? String(data: rawData, encoding: .isoLatin1) ?? ""
+        if file.hasPrefix("\u{FEFF}") { file.removeFirst() }
         var size = 0
         var samples: [SIMD4<Float>] = []
         var low = RGB.zero, high = RGB.one
@@ -246,43 +260,95 @@ enum FilmRenderer {
         let vignette = Float(corrections?.vignette ?? 0)
         guard adjustmentTable != nil || vignette > 0 || table != nil || grain > 0 || monochromeGrain > 0
         else { return bitmap.makeImage() }
-        let buffer = data.bindMemory(to: UInt8.self, capacity: w*h*4)
+        let buffer = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
         let factor = Float(strength)
         // Grain coordinates cover the entire oriented image before any page cropping.
-        let pitch = Float(max(w,h))/2400 * Float(0.8 + 3.2*max(0,min(1,settings.grainSize)))
-        let noiseAmplitude = Float(grain*0.18)
-        let monoPitch = Float(max(w,h)) / 1800
+        let pitch = Float(max(w, h)) / 2400 * Float(0.8 + 3.2 * max(0, min(1, settings.grainSize)))
+        let noiseAmplitude = Float(grain * 0.18)
+        let monoPitch = Float(max(w, h)) / 1800
         let monoAmplitude = Float(monochromeGrain * 0.19)
-        for y in 0..<h {
-            for x in 0..<w {
-                let i = (w*y+x)*4
-                let alpha = Float(buffer[i+3])
-                guard alpha > 0 else { continue }
-                var color = RGB(Float(buffer[i]),Float(buffer[i+1]),Float(buffer[i+2])) / alpha
-                if let adjustmentTable { color = adjustmentTable.sample(color) }
-                if vignette > 0 {
-                    let horizontal = (2 * Float(x) + 1) / Float(w) - 1
-                    let vertical = (2 * Float(y) + 1) / Float(h) - 1
-                    let radius = max(0, min(1, (horizontal * horizontal + vertical * vertical - 0.15) / 1.65))
-                    let edgeFade: Float = 3 - 2 * radius
-                    let vignetteAmount: Float = 0.67 * vignette * radius * radius
-                    let brightness: Float = 1 - vignetteAmount * edgeFade
-                    color *= brightness
+        let invW = 1 / Float(w), invH = 1 / Float(h)
+        let rawPixels = UnsafeMutableBufferPointer(start: buffer, count: w * h * 4)
+
+        func run(adjBuf: UnsafeBufferPointer<SIMD4<Float>>, adjSize: Int, adjLow: FilmRGB, adjScale: FilmRGB, hasAdj: Bool,
+                 lutBuf: UnsafeBufferPointer<SIMD4<Float>>, lutSize: Int, lutLow: FilmRGB, lutScale: FilmRGB, hasLUT: Bool,
+                 noiseBuf: UnsafeBufferPointer<Float>) {
+            @inline(__always)
+            func sampleNoise(atX x: Int, y: Int, pitch: Float) -> Float {
+                let gx = (Float(x) + 0.5) / pitch, gy = (Float(y) + 0.5) / pitch
+                let ix = Int(gx), iy = Int(gy)
+                let fx = gx - Float(ix), fy = gy - Float(iy)
+                let x0 = ix & 255, x1 = (ix + 1) & 255
+                let y0 = (iy & 255) << 8, y1 = ((iy + 1) & 255) << 8
+                let a = noiseBuf[x0 + y0] * (1 - fx) + noiseBuf[x1 + y0] * fx
+                let b = noiseBuf[x0 + y1] * (1 - fx) + noiseBuf[x1 + y1] * fx
+                return a * (1 - fy) + b * fy
+            }
+
+            func processRows(_ rowRange: Range<Int>) {
+                for y in rowRange {
+                    let vertical = vignette > 0 ? (2 * Float(y) + 1) * invH - 1 : 0
+                    let v2 = vertical * vertical
+                    var i = w * y * 4
+                    for x in 0..<w {
+                        let alpha = Float(rawPixels[i + 3])
+                        if alpha > 0 {
+                            var color = RGB(Float(rawPixels[i]), Float(rawPixels[i + 1]), Float(rawPixels[i + 2])) / alpha
+                            if hasAdj {
+                                color = FilmCube.sample(color, samples: adjBuf, size: adjSize, low: adjLow, scale: adjScale)
+                            }
+                            if vignette > 0 {
+                                let horizontal = (2 * Float(x) + 1) * invW - 1
+                                let radius = max(0, min(1, (horizontal * horizontal + v2 - 0.15) / 1.65))
+                                let edgeFade: Float = 3 - 2 * radius
+                                let vignetteAmount: Float = 0.67 * vignette * radius * radius
+                                color *= 1 - vignetteAmount * edgeFade
+                            }
+                            if monochromeGrain > 0 {
+                                color += RGB(repeating: sampleNoise(atX: x, y: y, pitch: monoPitch) * monoAmplitude)
+                                color = simd_clamp(color, .zero, .one)
+                            }
+                            if hasLUT {
+                                color += (FilmCube.sample(color, samples: lutBuf, size: lutSize, low: lutLow, scale: lutScale) - color) * factor
+                            }
+                            if grain > 0 {
+                                color += RGB(repeating: sampleNoise(atX: x, y: y, pitch: pitch) * noiseAmplitude)
+                            }
+                            let output = simd_clamp(color, .zero, .one) * alpha
+                            rawPixels[i] = UInt8(output.x.rounded())
+                            rawPixels[i + 1] = UInt8(output.y.rounded())
+                            rawPixels[i + 2] = UInt8(output.z.rounded())
+                        }
+                        i += 4
+                    }
                 }
-                if monochromeGrain > 0 {
-                    color += RGB(repeating: noise(atX: x, y: y, pitch: monoPitch) * monoAmplitude)
-                    color = simd_clamp(color, .zero, .one)
+            }
+
+            if w * h >= 65_536 {
+                let bands = min(h, max(2, ProcessInfo.processInfo.activeProcessorCount))
+                let rowsPerBand = (h + bands - 1) / bands
+                DispatchQueue.concurrentPerform(iterations: bands) { band in
+                    let start = band * rowsPerBand
+                    guard start < h else { return }
+                    processRows(start..<min(h, start + rowsPerBand))
                 }
-                if let table {
-                    color += (table.sample(color) - color) * factor
+            } else {
+                processRows(0..<h)
+            }
+        }
+
+        let emptySamples: [SIMD4<Float>] = []
+        (adjustmentTable?.samples ?? emptySamples).withUnsafeBufferPointer { adjBuf in
+            (table?.samples ?? emptySamples).withUnsafeBufferPointer { lutBuf in
+                noiseTile.withUnsafeBufferPointer { noiseBuf in
+                    run(adjBuf: adjBuf, adjSize: adjustmentTable?.size ?? 0,
+                        adjLow: adjustmentTable?.domainLow ?? .zero, adjScale: adjustmentTable?.domainScale ?? .one,
+                        hasAdj: adjustmentTable != nil,
+                        lutBuf: lutBuf, lutSize: table?.size ?? 0,
+                        lutLow: table?.domainLow ?? .zero, lutScale: table?.domainScale ?? .one,
+                        hasLUT: table != nil,
+                        noiseBuf: noiseBuf)
                 }
-                if grain > 0 {
-                    color += RGB(repeating: noise(atX: x, y: y, pitch: pitch) * noiseAmplitude)
-                }
-                let output = simd_clamp(color,.zero,.one)*alpha
-                buffer[i] = UInt8(output.x.rounded())
-                buffer[i+1] = UInt8(output.y.rounded())
-                buffer[i+2] = UInt8(output.z.rounded())
             }
         }
         return bitmap.makeImage()

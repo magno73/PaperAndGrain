@@ -435,6 +435,26 @@ def literal_keys():
     return found
 
 
+FORMAT_SPEC = re.compile(r"%(?:\d+\$)?[-+0#]*\d*(?:\.\d+)?(?:ll|l|h)?[@dfgisux]")
+
+
+def format_specifiers(value):
+    """Sorted list of printf format specifiers (skipping literal %% and stripping positional indices like `1$`)."""
+    cleaned = value.replace("%%", "")
+    return sorted(re.sub(r"^%(\d+\$)", "%", m.group(0)) for m in FORMAT_SPEC.finditer(cleaned))
+
+
+def localization_states(entry, lang):
+    loc = entry.get("localizations", {}).get(lang, {})
+    states = []
+    if "stringUnit" in loc:
+        states.append(("", loc["stringUnit"].get("state", "translated")))
+    for form, item in loc.get("variations", {}).get("plural", {}).items():
+        if "stringUnit" in item:
+            states.append((form, item["stringUnit"].get("state", "translated")))
+    return states
+
+
 def keys():
     """Every literal key exists in the catalog with both languages; every catalog key is spelled in the sources."""
     strings = catalog_strings()
@@ -453,10 +473,22 @@ def keys():
         if key not in literals:
             print(f"unused catalog key {key!r}")
             problems += 1
+        entry = strings[key]
         for lang in ("en", "it"):
-            for form, value in variations(strings[key], lang):
-                if strings[key]["localizations"][lang].get("stringUnit", {}).get("state", "translated") != "translated":
-                    print(f"{key!r} {lang} is not marked translated")
+            for form, state in localization_states(entry, lang):
+                if state != "translated":
+                    suffix = f" ({form})" if form else ""
+                    print(f"{key!r} {lang}{suffix} is not marked translated")
+                    problems += 1
+        en_forms = dict(variations(entry, "en"))
+        it_forms = dict(variations(entry, "it"))
+        for form, en_val in en_forms.items():
+            if form in it_forms:
+                en_specs = format_specifiers(en_val)
+                it_specs = format_specifiers(it_forms[form])
+                if en_specs != it_specs:
+                    suffix = f" ({form})" if form else ""
+                    print(f"{key!r}{suffix}: format specifiers differ en={en_specs} it={it_specs}")
                     problems += 1
     print(f"{len(strings)} catalog keys, {problems} problems")
     return 1 if problems else 0

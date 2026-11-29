@@ -311,9 +311,20 @@ enum BookCLIMedia {
             if let file {
                 filename = try BookStorage.importLUT(file, in: staging)
             } else {
-                guard let look = BundledFilmLook.all.first(where: { $0.id == lookID }),
-                      let resources = Bundle.main.resourceURL,
-                      FileManager.default.fileExists(atPath: look.url(in: resources).path) else {
+                guard let look = BundledFilmLook.all.first(where: { $0.id == lookID }) else {
+                    throw BookCLI.Failure("Built-in LUT unavailable. Use an ID from film-looks and the application bundle")
+                }
+                let candidates = [
+                    Bundle.main.resourceURL,
+                    URL(fileURLWithPath: #filePath)
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .deletingLastPathComponent()
+                        .appendingPathComponent("Resources", isDirectory: true),
+                ].compactMap { $0 }
+                guard let resources = candidates.first(where: {
+                    FileManager.default.fileExists(atPath: look.url(in: $0).path)
+                }) else {
                     throw BookCLI.Failure("Built-in LUT unavailable. Use an ID from film-looks and the application bundle")
                 }
                 filename = try BookStorage.importBuiltInLUT(look, resources: resources, in: staging)

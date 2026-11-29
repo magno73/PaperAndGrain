@@ -236,10 +236,37 @@ struct CanvasClipboard: Codable, Equatable, Sendable {
         return nil
     }
 
+    private final class CanReadCache: @unchecked Sendable {
+        static let shared = CanReadCache()
+        private let lock = NSLock()
+        private var entries: [(id: ObjectIdentifier, changeCount: Int, readable: Bool)] = []
+
+        func lookup(_ pasteboard: NSPasteboard, compute: () -> Bool) -> Bool {
+            let id = ObjectIdentifier(pasteboard)
+            let count = pasteboard.changeCount
+            lock.lock()
+            if let hit = entries.first(where: { $0.id == id && $0.changeCount == count }) {
+                lock.unlock()
+                return hit.readable
+            }
+            lock.unlock()
+            let readable = compute()
+            lock.lock()
+            entries.removeAll { $0.id == id }
+            entries.append((id, count, readable))
+            if entries.count > 4 { entries.removeFirst(entries.count - 4) }
+            lock.unlock()
+            return readable
+        }
+    }
+
     /// True when a paste would bring something: objects this version can read, or plain text.
+    /// Memoized per pasteboard `changeCount` so menu validation does not re-decode JSON on every event.
     static func canRead(from pasteboard: NSPasteboard) -> Bool {
-        guard pasteboard.availableType(from: [pasteboardType, .string]) != nil else { return false }
-        return read(from: pasteboard) != nil
+        CanReadCache.shared.lookup(pasteboard) {
+            guard pasteboard.availableType(from: [pasteboardType, .string]) != nil else { return false }
+            return read(from: pasteboard) != nil
+        }
     }
 
     /// Whether pasting on the page it came from adds anything: a text box or a story (which becomes a box

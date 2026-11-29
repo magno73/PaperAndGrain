@@ -187,66 +187,101 @@ enum PhotoDevelopment {
     /// A fractional radius blends the means of the two nearest whole-pixel tent kernels.
     static func applySpatial(_ settings: PhotoAdjustments, to bitmap: CGContext) -> Bool {
         guard settings.noiseReduction > 0 || settings.definition > 0 || settings.sharpness > 0 else { return true }
-        let width = bitmap.width, height = bitmap.height
-        let bytes = bitmap.bytesPerRow * height
-        guard let data = bitmap.data, let lowerData = malloc(bytes), let upperData = malloc(bytes) else { return false }
-        defer {
-            free(lowerData)
-            free(upperData)
-        }
-        var source = vImage_Buffer(data: data, height: vImagePixelCount(height), width: vImagePixelCount(width),
-                                   rowBytes: bitmap.bytesPerRow)
-        var lowerBuffer = vImage_Buffer(data: lowerData, height: source.height, width: source.width, rowBytes: source.rowBytes)
-        var upperBuffer = vImage_Buffer(data: upperData, height: source.height, width: source.width, rowBytes: source.rowBytes)
-        let pixels = data.assumingMemoryBound(to: UInt8.self)
-        let lower = lowerData.assumingMemoryBound(to: UInt8.self)
-        let upper = upperData.assumingMemoryBound(to: UInt8.self)
+        let width = bitmap.width, height = bitmap.height, rowBytes = bitmap.bytesPerRow
         let radii = spatialRadii(longEdge: max(width, height))
-        let passes = [(amount: settings.noiseReduction, radius: radii.noise, denoise: true),
-                      (amount: settings.definition * 0.85, radius: radii.definition, denoise: false),
-                      (amount: settings.sharpness * 1.75, radius: radii.sharpness, denoise: false)]
-        func tent(_ radius: Int, into buffer: inout vImage_Buffer) -> Bool {
-            let kernel = UInt32(2 * radius + 1)
-            return vImageTentConvolve_ARGB8888(&source, &buffer, nil, 0, 0, kernel, kernel,
-                                               nil, vImage_Flags(kvImageEdgeExtend)) == kvImageNoError
-        }
-        for pass in passes where pass.amount > 0 {
-            let radius = min(pass.radius, Double((min(width, height) - 1) / 2))
-            guard radius > 0.001 else { continue }
+        let maxKernelRadius = Double((min(width, height) - 1) / 2)
+        let activePasses: [(amount: Double, radius: Double, whole: Int, fraction: Float, denoise: Bool)] = [
+            (amount: settings.noiseReduction, radius: radii.noise, denoise: true),
+            (amount: settings.definition * 0.85, radius: radii.definition, denoise: false),
+            (amount: settings.sharpness * 1.75, radius: radii.sharpness, denoise: false),
+        ].compactMap { pass in
+            guard pass.amount > 0 else { return nil }
+            let radius = min(pass.radius, maxKernelRadius)
+            guard radius > 0.001 else { return nil }
             let whole = Int(radius.rounded(.down))
-            // Blend the two kernels so the blur's variance follows the radius continuously. A tent of
-            // whole radius k has variance k(k + 2)/6; radius 0 leaves the pixel unchanged.
-            func variance(_ radius: Double) -> Double { radius * (radius + 2) / 6 }
+            func variance(_ r: Double) -> Double { r * (r + 2) / 6 }
             let fraction = Float((variance(radius) - variance(Double(whole)))
                 / (variance(Double(whole + 1)) - variance(Double(whole))))
+            return (pass.amount, radius, whole, fraction, pass.denoise)
+        }
+        guard !activePasses.isEmpty else { return true }
+
+        let bytes = rowBytes * height
+        guard let data = bitmap.data else { return false }
+        let needsLower = activePasses.contains { $0.whole > 0 }
+        let needsUpper = activePasses.contains { $0.fraction > 0.001 }
+        let lowerData = needsLower ? malloc(bytes) : nil
+        let upperData = needsUpper ? malloc(bytes) : nil
+        defer {
+            if let lowerData { free(lowerData) }
+            if let upperData { free(upperData) }
+        }
+        if (needsLower && lowerData == nil) || (needsUpper && upperData == nil) { return false }
+
+        var source = vImage_Buffer(data: data, height: vImagePixelCount(height), width: vImagePixelCount(width),
+                                   rowBytes: rowBytes)
+        var lowerBuffer = vImage_Buffer(data: lowerData, height: source.height, width: source.width, rowBytes: rowBytes)
+        var upperBuffer = vImage_Buffer(data: upperData, height: source.height, width: source.width, rowBytes: rowBytes)
+
+        // Reuse one vImage scratch buffer across all active passes.
+        var maxTempBytes = 0
+        for pass in activePasses {
+            let kernels = (pass.whole > 0 ? [UInt32(2 * pass.whole + 1)] : [])
+                + (pass.fraction > 0.001 ? [UInt32(2 * (pass.whole + 1) + 1)] : [])
+            for kernel in kernels {
+                var probe = upperData != nil ? upperBuffer : lowerBuffer
+                let needed = vImageTentConvolve_ARGB8888(&source, &probe, nil, 0, 0, kernel, kernel,
+                                                         nil, vImage_Flags(kvImageEdgeExtend | kvImageGetTempBufferSize))
+                if needed > 0 { maxTempBytes = max(maxTempBytes, needed) }
+            }
+        }
+        let tempBuffer = maxTempBytes > 0 ? malloc(maxTempBytes) : nil
+        defer { if let tempBuffer { free(tempBuffer) } }
+
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        let lower = lowerData?.assumingMemoryBound(to: UInt8.self)
+        let upper = upperData?.assumingMemoryBound(to: UInt8.self)
+        func tent(_ radius: Int, into buffer: inout vImage_Buffer) -> Bool {
+            let kernel = UInt32(2 * radius + 1)
+            return vImageTentConvolve_ARGB8888(&source, &buffer, tempBuffer, 0, 0, kernel, kernel,
+                                               nil, vImage_Flags(kvImageEdgeExtend)) == kvImageNoError
+        }
+        for pass in activePasses {
+            let whole = pass.whole
+            let fraction = pass.fraction
             // The lower mean of radius 0 is the pixel itself.
-            let lowerMean = whole > 0 ? lower : pixels
+            let lowerMean = whole > 0 ? (lower ?? pixels) : pixels
             if whole > 0 { guard tent(whole, into: &lowerBuffer) else { return false } }
             if fraction > 0.001 { guard tent(whole + 1, into: &upperBuffer) else { return false } }
             let amount = Float(pass.amount)
-            for i in stride(from: 0, to: width * height * 4, by: 4) where pixels[i+3] != 0 {
-                let alpha = Float(pixels[i+3])
-                var mean = FilmRGB(Float(lowerMean[i]), Float(lowerMean[i+1]), Float(lowerMean[i+2]))
-                var meanAlpha = Float(lowerMean[i+3])
-                if fraction > 0.001 {
-                    mean += (FilmRGB(Float(upper[i]), Float(upper[i+1]), Float(upper[i+2])) - mean) * fraction
-                    meanAlpha += (Float(upper[i+3]) - meanAlpha) * fraction
+            for y in 0..<height {
+                let rowBase = y * rowBytes
+                for x in 0..<width {
+                    let i = rowBase + x * 4
+                    guard pixels[i + 3] != 0 else { continue }
+                    let alpha = Float(pixels[i + 3])
+                    var mean = FilmRGB(Float(lowerMean[i]), Float(lowerMean[i + 1]), Float(lowerMean[i + 2]))
+                    var meanAlpha = Float(lowerMean[i + 3])
+                    if fraction > 0.001, let upper {
+                        mean += (FilmRGB(Float(upper[i]), Float(upper[i + 1]), Float(upper[i + 2])) - mean) * fraction
+                        meanAlpha += (Float(upper[i + 3]) - meanAlpha) * fraction
+                    }
+                    guard meanAlpha > 0 else { continue }
+                    let rgb = FilmRGB(Float(pixels[i]), Float(pixels[i + 1]), Float(pixels[i + 2]))
+                    let difference = rgb - mean * (alpha / meanAlpha)
+                    let result: FilmRGB
+                    if pass.denoise {
+                        let similarity = max(0, 1 - simd_abs(difference).max() / (alpha * (0.055 + 0.10 * amount)))
+                        result = rgb - difference * (amount * similarity)
+                    } else {
+                        let luminance = simd_dot(difference, FilmRGB(0.2126, 0.7152, 0.0722))
+                        result = rgb + FilmRGB(repeating: luminance * amount)
+                    }
+                    let output = simd_clamp(result, .zero, FilmRGB(repeating: alpha)).rounded(.toNearestOrAwayFromZero)
+                    pixels[i] = UInt8(output.x)
+                    pixels[i + 1] = UInt8(output.y)
+                    pixels[i + 2] = UInt8(output.z)
                 }
-                guard meanAlpha > 0 else { continue }
-                let rgb = FilmRGB(Float(pixels[i]), Float(pixels[i+1]), Float(pixels[i+2]))
-                let difference = rgb - mean * (alpha / meanAlpha)
-                let result: FilmRGB
-                if pass.denoise {
-                    let similarity = max(0, 1 - simd_abs(difference).max() / (alpha * (0.055 + 0.10*amount)))
-                    result = rgb - difference * (amount * similarity)
-                } else {
-                    let luminance = simd_dot(difference, FilmRGB(0.2126, 0.7152, 0.0722))
-                    result = rgb + FilmRGB(repeating: luminance * amount)
-                }
-                let output = simd_clamp(result, .zero, FilmRGB(repeating: alpha)).rounded(.toNearestOrAwayFromZero)
-                pixels[i] = UInt8(output.x)
-                pixels[i+1] = UInt8(output.y)
-                pixels[i+2] = UInt8(output.z)
             }
         }
         return true

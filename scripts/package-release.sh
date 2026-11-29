@@ -33,6 +33,7 @@ if [ -n "${PAPERGRAIN_NOTARY_PROFILE:-}" ]; then
     xcrun notarytool submit "$zip" --keychain-profile "$PAPERGRAIN_NOTARY_PROFILE" --wait
     xcrun stapler staple "$app"
     xcrun stapler validate "$app"
+    codesign --verify --deep --strict "$app"
     archive
 fi
 

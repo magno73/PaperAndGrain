@@ -31,14 +31,14 @@ enum PhotoAnalyzer {
         init(_ key: String, _ english: String, _ visual: String, _ aliases: String) {
             self.key = key
             self.english = english
-            self.visual = visual.components(separatedBy: "|")
-            self.aliases = aliases.components(separatedBy: "|")
+            self.visual = visual.components(separatedBy: "|").map(PhotoAnalyzer.normalize)
+            self.aliases = aliases.components(separatedBy: "|").map(PhotoAnalyzer.normalize)
         }
     }
 
     private static let topics = [
         Topic("desert", "Desert", "desert|dune|dunes|sand dune", "desert|deserts|dune|dunes|deserto|deserti|duna"),
-        Topic("sand", "Sand", "sand|sandy|dune|dunes|desert", "sand|sandy|sabbia|sabbioso|sabbiose|sabbioso"),
+        Topic("sand", "Sand", "sand|sandy|dune|dunes|desert", "sand|sandy|sabbia|sabbioso|sabbiose|sabbiosa"),
         Topic("wildlife", "Wildlife", "wildlife|wild animal|elephant|giraffe|zebra|oryx|antelope|springbok|lion|leopard|cheetah|rhinoceros|rhino|hippopotamus|ostrich|flamingo|hyena|wildebeest|gazelle|buffalo|jackal|baboon", "wildlife|safari|fauna|selvatici|selvatica|animali|animals"),
         Topic("water", "Water", "water|lake|river|ocean|sea|lagoon|waterfall|pond|waterhole|coast|shore|beach", "water|lake|river|ocean|sea|lagoon|coast|beach|shore|acqua|lago|fiume|oceano|mare|laguna|costa|spiaggia|pozza"),
         Topic("town", "Town", "town|city|urban|street|cityscape|village|downtown|skyline", "town|city|village|street|urban|città|paese|villaggio|vie|urbano|centro storico"),
@@ -160,10 +160,12 @@ enum PhotoAnalyzer {
     private static func subjectWeights(_ analysis: PhotoAnalysis) -> [String: Double] {
         var evidence: [String: Double] = [:]
         for item in analysis.classifications ?? [] {
-            evidence[normalize(item.label)] = item.confidence
+            let key = normalize(item.label)
+            evidence[key] = max(evidence[key] ?? 0, item.confidence)
         }
-        for (rank, label) in analysis.labels.enumerated() where evidence[normalize(label)] == nil {
-            evidence[normalize(label)] = 1 / (1 + Double(rank) * 0.1)
+        for (rank, label) in analysis.labels.enumerated() {
+            let key = normalize(label)
+            if evidence[key] == nil { evidence[key] = 1 / (1 + Double(rank) * 0.1) }
         }
         for item in analysis.detections ?? [] {
             for term in [item.kind, item.label] {
@@ -187,35 +189,67 @@ enum PhotoAnalyzer {
         matches(analysis, for: text).reduce(0) { $0 + $1.score }
     }
 
+    /// Pre-normalized story query reused across every photo in a book search.
+    struct PreparedQuery: Sendable {
+        let padded: String
+        let words: Set<String>
+        let matchedTranslations: Set<String>
+        let matchedTopics: Set<String>
+
+        init(_ text: String) {
+            let query = PhotoAnalyzer.normalize(text)
+            if query.isEmpty {
+                padded = ""
+                words = []
+                matchedTranslations = []
+                matchedTopics = []
+                return
+            }
+            let paddedQuery = " " + query + " "
+            padded = paddedQuery
+            words = Set(query.components(separatedBy: " ").filter { $0.count >= 4 }).subtracting(PhotoAnalyzer.stopWords)
+            var matchedTerms = Set<String>()
+            for (term, aliases) in PhotoAnalyzer.translations {
+                if aliases.contains(where: { paddedQuery.contains(" " + $0 + " ") }) { matchedTerms.insert(term) }
+            }
+            matchedTranslations = matchedTerms
+            matchedTopics = Set(PhotoAnalyzer.topics.compactMap { topic in
+                topic.aliases.contains(where: { !$0.isEmpty && paddedQuery.contains(" " + $0 + " ") }) ? topic.key : nil
+            })
+        }
+
+        var isEmpty: Bool { padded.isEmpty }
+    }
+
     static func matches(_ analysis: PhotoAnalysis, for text: String) -> [PhotoMatchEvidence] {
-        let query = normalize(text)
+        matches(analysis, for: PreparedQuery(text))
+    }
+
+    static func matches(_ analysis: PhotoAnalysis, for query: PreparedQuery) -> [PhotoMatchEvidence] {
         guard !query.isEmpty else { return [] }
         let evidence = subjectWeights(analysis)
         var matches: [PhotoMatchEvidence] = []
         for label in evidence.keys.sorted() where label.count > 2 {
             let weight = 0.55 + 1.45 * (evidence[label] ?? 0)
-            if contains(query, phrase: label) {
+            if query.padded.contains(" " + label + " ") {
                 matches.append(PhotoMatchEvidence(source: "subject", value: label, score: weight))
-            } else if translations.contains(where: { term, aliases in
-                contains(label, phrase: term) && aliases.contains { contains(query, phrase: $0) }
-            }) {
+            } else if query.matchedTranslations.contains(where: { contains(label, phrase: $0) }) {
                 matches.append(PhotoMatchEvidence(source: "subject", value: label, score: weight))
             }
         }
         // Words read in the photo count only when they are long enough to mean something on their own.
-        let queryWords = Set(query.components(separatedBy: " ").filter { $0.count >= 4 }).subtracting(stopWords)
         var textWeights: [String: Double] = [:]
-        for line in analysis.recognizedText ?? [] {
-            let shared = queryWords.intersection(normalize(line.text).components(separatedBy: " "))
-            for word in shared { textWeights[word] = max(textWeights[word] ?? 0, line.confidence) }
+        if !query.words.isEmpty {
+            for line in analysis.recognizedText ?? [] {
+                let shared = query.words.intersection(normalize(line.text).components(separatedBy: " "))
+                for word in shared { textWeights[word] = max(textWeights[word] ?? 0, line.confidence) }
+            }
         }
         for (word, weight) in textWeights.sorted(by: { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }).prefix(4) {
             matches.append(PhotoMatchEvidence(source: "text", value: word, score: 0.65 + weight))
         }
-        for topic in topics where analysis.concepts.contains(topic.key) {
-            if topic.aliases.contains(where: { contains(query, phrase: normalize($0)) }) {
-                matches.append(PhotoMatchEvidence(source: "concept", value: topic.key, score: 0.45))
-            }
+        for topic in topics where query.matchedTopics.contains(topic.key) && analysis.concepts.contains(topic.key) {
+            matches.append(PhotoMatchEvidence(source: "concept", value: topic.key, score: 0.45))
         }
         return matches.sorted { $0.score > $1.score }
     }

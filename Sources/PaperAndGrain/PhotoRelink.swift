@@ -46,10 +46,21 @@ enum PhotoRelink {
     static func match(missing: [BookPhoto], files: [URL],
                       summary: (URL) -> (width: Int, height: Int, date: Date?)? = { LocalImages.summary(at: $0) }) -> Matching {
         let sorted = files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        var byKey: [String: [Int]] = [:]
+        byKey.reserveCapacity(sorted.count * 2)
+        for (index, file) in sorted.enumerated() {
+            for key in keys(file.lastPathComponent) {
+                byKey[key, default: []].append(index)
+            }
+        }
         var result = Matching()
         for photo in missing {
             let wanted = keys(photo.name)
-            let candidates = sorted.filter { !wanted.isDisjoint(with: keys($0.lastPathComponent)) }
+            var matchedIndices = Set<Int>()
+            for key in wanted {
+                if let indices = byKey[key] { matchedIndices.formUnion(indices) }
+            }
+            let candidates = matchedIndices.sorted().map { sorted[$0] }
             let exact = candidates.filter { $0.lastPathComponent.lowercased() == photo.name.lowercased() }
             let pool = exact.isEmpty ? candidates : exact
             switch pool.count {

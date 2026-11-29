@@ -367,9 +367,7 @@ enum BookCLI {
             }
             let photo: BookPhoto
             do {
-                photo = try LocalImages.store(Data(contentsOf: url), preferredExtension: nil,
-                                              name: URL(fileURLWithPath: asset.path).lastPathComponent, sourceID: nil,
-                                              date: nil, in: staging)
+                photo = try LocalImages.storeFile(url, name: URL(fileURLWithPath: asset.path).lastPathComponent, in: staging)
             } catch where BookCLI.isUnreadableImage(error) {
                 throw Failure("Image unavailable or unreadable for asset \"\(asset.id)\": " + asset.path)
             }

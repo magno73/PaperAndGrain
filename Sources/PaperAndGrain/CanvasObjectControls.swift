@@ -35,7 +35,7 @@ struct CanvasObjectControl<Content: View>: View {
     let onChange: (CGRect) -> Void
     @ViewBuilder let content: (CGSize) -> Content
 
-    @GestureState private var dragPreview: DragPreview?
+    @GestureState private var isDragging = false
     /// The last placement shown during the drag: the release commits exactly this.
     @State private var shownPlacement: DragPreview?
     /// Holds the released frame on screen until the document reports it, so the object
@@ -48,7 +48,8 @@ struct CanvasObjectControl<Content: View>: View {
     }
 
     var body: some View {
-        let visibleFrame = dragPreview?.placement.frame ?? settlingFrame ?? frame
+        let activePreview = isDragging ? shownPlacement : nil
+        let visibleFrame = activePreview?.placement.frame ?? settlingFrame ?? frame
         let reachable = visibleFrame.intersection(bounds).offsetBy(dx: -visibleFrame.minX, dy: -visibleFrame.minY)
         content(visibleFrame.size)
             .frame(width: visibleFrame.width, height: visibleFrame.height)
@@ -110,8 +111,8 @@ struct CanvasObjectControl<Content: View>: View {
                 }
             }
             .position(x: visibleFrame.midX, y: visibleFrame.midY)
-            .preference(key: CanvasGuidePreference.self, value: dragPreview?.placement.guides ?? [])
-            .preference(key: CanvasSwapTargetPreference.self, value: dragPreview?.swapTarget)
+            .preference(key: CanvasGuidePreference.self, value: activePreview?.placement.guides ?? [])
+            .preference(key: CanvasSwapTargetPreference.self, value: activePreview?.swapTarget)
             .onChange(of: frame) { _, _ in settlingFrame = nil }
             .task(id: settlingFrame) {
                 // If the document keeps the old frame (a refused move), stop holding the new one.
@@ -123,9 +124,9 @@ struct CanvasObjectControl<Content: View>: View {
 
     private func drag(_ corner: CanvasCorner? = nil, widthOnly: Bool = false) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: moveSpace)
-            .updating($dragPreview) { value, preview, _ in
+            .updating($isDragging) { _, active, _ in
                 guard groupMove == nil || corner != nil else { return }
-                preview = dragDestination(value, resizing: corner, widthOnly: widthOnly)
+                active = true
             }
             .onChanged { value in
                 if let groupMove, corner == nil {

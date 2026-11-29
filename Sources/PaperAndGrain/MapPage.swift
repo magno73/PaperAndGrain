@@ -596,12 +596,56 @@ enum MapRenderer {
         }
     }
 
+    private final class GlyphOutlineCache: @unchecked Sendable {
+        static let shared = GlyphOutlineCache()
+        struct Key: Hashable {
+            let text: String
+            let fontName: String
+            let fontSize: CGFloat
+            let minX: CGFloat, minY: CGFloat, width: CGFloat, height: CGFloat
+        }
+        private let lock = NSLock()
+        private var entries: [Key: (CGPath, CGFloat)] = [:]
+        private var order: [Key] = []
+        private let capacity = 128
+
+        func lookup(_ key: Key, make: () -> (CGPath, CGFloat)) -> (CGPath, CGFloat) {
+            lock.lock()
+            if let hit = entries[key] {
+                lock.unlock()
+                return hit
+            }
+            lock.unlock()
+            let built = make()
+            lock.lock()
+            if entries[key] == nil { order.append(key) }
+            entries[key] = built
+            if order.count > capacity { entries.removeValue(forKey: order.removeFirst()) }
+            lock.unlock()
+            return built
+        }
+    }
+
     /// The outlines of the glyphs of `text` as `EditorialTypesetter.draw` sets it in `rect` (top-left
     /// coordinates), and the largest point size, for the halo's width.
     static func glyphOutlines(_ text: NSAttributedString, in rect: CGRect) -> (CGPath, CGFloat) {
+        guard text.length > 0, rect.width > 0, rect.height > 0 else { return (CGMutablePath(), 0) }
+        let attrs = text.attributes(at: 0, effectiveRange: nil)
+        let fontObj = attrs[kCTFontAttributeName as NSAttributedString.Key]
+        let fontName = fontObj.map { CTFontCopyPostScriptName($0 as! CTFont) as String } ?? ""
+        let fontSize = fontObj.map { CTFontGetSize($0 as! CTFont) } ?? 0
+        let cacheKey = GlyphOutlineCache.Key(
+            text: text.string, fontName: fontName, fontSize: fontSize,
+            minX: rect.minX, minY: rect.minY, width: rect.width, height: rect.height
+        )
+        return GlyphOutlineCache.shared.lookup(cacheKey) {
+            buildGlyphOutlines(text, in: rect)
+        }
+    }
+
+    private static func buildGlyphOutlines(_ text: NSAttributedString, in rect: CGRect) -> (CGPath, CGFloat) {
         let path = CGMutablePath()
         var size: CGFloat = 0
-        guard text.length > 0, rect.width > 0, rect.height > 0 else { return (path, size) }
         let setter = CTFramesetterCreateWithAttributedString(text)
         let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: text.length),
                                              CGPath(rect: CGRect(origin: .zero, size: rect.size), transform: nil), nil)

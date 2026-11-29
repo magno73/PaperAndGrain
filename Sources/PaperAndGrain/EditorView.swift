@@ -68,7 +68,13 @@ struct EditorView: View, Localizing {
 
     @State var zoom: CanvasZoom = .fitPage
 
-    @State var dropFrames = [EditorDropTarget: CGRect]()
+    @State var dropFrameStorage = DropFrameStorage()
+
+    var dropFrames: [EditorDropTarget: CGRect] { dropFrameStorage.frames }
+
+    final class DropFrameStorage {
+        var frames: [EditorDropTarget: CGRect] = [:]
+    }
 
     @State var canvasHits = CanvasHitStorage()
 
@@ -296,12 +302,13 @@ struct EditorView: View, Localizing {
         let photos: [BookPhoto]
 
         func findMatches() -> [PhotoSuggestion] {
-            guard !story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+            let prepared = PhotoAnalyzer.PreparedQuery(story)
+            guard !prepared.isEmpty else { return [] }
             var matches: [PhotoSuggestion] = []
             for photo in photos {
                 guard !Task.isCancelled else { return [] }
                 guard let analysis = photo.analysis, !assigned.contains(photo.id) else { continue }
-                let evidence = PhotoAnalyzer.matches(analysis, for: story)
+                let evidence = PhotoAnalyzer.matches(analysis, for: prepared)
                 guard let mostSpecific = evidence.first(where: { $0.source != "concept" }) ?? evidence.first else { continue }
                 matches.append(PhotoSuggestion(id: photo.id, score: evidence.reduce(0) { $0 + $1.score },
                                                evidence: mostSpecific))
@@ -518,7 +525,7 @@ struct EditorView: View, Localizing {
         .foregroundStyle(ink)
         .tint(pine)
         .coordinateSpace(name: EditorDropTarget.coordinateSpace)
-        .onPreferenceChange(EditorDropFrames.self) { dropFrames = $0 }
+        .onPreferenceChange(EditorDropFrames.self) { dropFrameStorage.frames = $0 }
         .onPreferenceChange(CanvasHitMaps.self) { canvasHits.maps = $0 }
         .task { recheckIssues(immediately: true) }
         .task(id: book.pages.contains { $0.isMapPage }) {

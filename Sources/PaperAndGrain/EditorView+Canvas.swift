@@ -180,7 +180,7 @@ extension EditorView {
         let settings = book.printSettings ?? PrintSettings()
         // A print service adds its binding margin; the side comes from the printed imposition.
         let plan = PrintPlan(book: book)
-        let right = plan == nil ? [] : BookPDF.rightPageIDs(book)
+        let right = plan == nil ? [] : RightPages.shared.ids(of: book)
         var x = blankLeft ? size.width * scale : 0
         return spread.map { leaf in
             let wide = leaf.effectiveLayout == .fullSpread

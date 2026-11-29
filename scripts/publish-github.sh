@@ -10,6 +10,10 @@ remote="${PAPERGRAIN_GITHUB_REPO:-https://github.com/magno73/PaperAndGrain.git}"
 private_email="${PAPERGRAIN_PRIVATE_EMAIL:-$(git config user.email)}"
 public_email="${PAPERGRAIN_PUBLIC_EMAIL:-175606015+magno73@users.noreply.github.com}"
 branch="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$branch" = "HEAD" ]; then
+    echo "Check out a named branch before publishing (detached HEAD is not supported)." >&2
+    exit 1
+fi
 # Files that must never appear in the public history, not even in old commits.
 removed_paths=(docs/layout-comparison.md docs/release-plan.md docs/prd-0.11.md)
 force=""
@@ -42,11 +46,13 @@ git clone --quiet --no-local --single-branch --branch "$branch" . "$work/repo"
 cd "$work/repo"
 git remote remove origin
 
-export PRIVATE_EMAIL="$private_email" PUBLIC_EMAIL="$public_email"
+export PRIVATE_EMAIL_LOWER="$(printf '%s' "$private_email" | tr '[:upper:]' '[:lower:]')" PUBLIC_EMAIL="$public_email"
 export REMOVED_PATHS="${removed_paths[*]}"
 FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch --force --prune-empty --env-filter '
-    if [ "$GIT_AUTHOR_EMAIL" = "$PRIVATE_EMAIL" ]; then export GIT_AUTHOR_EMAIL="$PUBLIC_EMAIL"; fi
-    if [ "$GIT_COMMITTER_EMAIL" = "$PRIVATE_EMAIL" ]; then export GIT_COMMITTER_EMAIL="$PUBLIC_EMAIL"; fi
+    author_lower="$(printf "%s" "$GIT_AUTHOR_EMAIL" | tr "[:upper:]" "[:lower:]")"
+    committer_lower="$(printf "%s" "$GIT_COMMITTER_EMAIL" | tr "[:upper:]" "[:lower:]")"
+    if [ "$author_lower" = "$PRIVATE_EMAIL_LOWER" ]; then export GIT_AUTHOR_EMAIL="$PUBLIC_EMAIL"; fi
+    if [ "$committer_lower" = "$PRIVATE_EMAIL_LOWER" ]; then export GIT_COMMITTER_EMAIL="$PUBLIC_EMAIL"; fi
 ' --index-filter 'git rm --cached --quiet --ignore-unmatch $REMOVED_PATHS' -- "$branch" >/dev/null
 
 for path in "${removed_paths[@]}"; do

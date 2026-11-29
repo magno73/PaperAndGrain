@@ -701,7 +701,11 @@ extension EditorView {
             }
         }
         .task(id: query) {
-            if !suggestedPhotos.isEmpty { suggestedPhotos = [] }
+            if query.story.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !suggestedPhotos.isEmpty { suggestedPhotos = [] }
+                return
+            }
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             let work = Task.detached(priority: .userInitiated) { query.findMatches() }
             let matches = await withTaskCancellationHandler {
                 await work.value
