@@ -100,6 +100,9 @@ extension EditorView {
         guard let current = book.pages.first(where: { $0.id == leaf.id }), current.photoIDs.contains(photoID) else { return }
         selectCanvasPhoto(photoID, in: current)
         editorInput.target = .canvas
+        textEditSession = TextEditSession(target: .caption(photoID: photoID),
+                                          initialText: indexedPhoto(photoID)?.caption ?? "")
+        inlineEditClickPoint = nil
         editingEditorial = .caption(page: current.id, photo: photoID)
     }
 
@@ -193,35 +196,24 @@ extension EditorView {
         return CGRect(x: x, y: y, width: rect.width * sx, height: rect.height)
     }
 
-    /// Typing a caption on the page, over everything else, like a text box.
+    /// Typing a caption on the page, over everything else, with exact WYSIWYG caption typography.
     @ViewBuilder func canvasCaptionEditor(_ leaf: BookPage, composition: PageComposition, scale: CGFloat) -> some View {
         if case let .caption(pageID, photoID)? = editingEditorial, pageID == leaf.id,
            composition.photos.contains(where: { $0.id == photoID }) {
             let style = book.editorialStyle
-            let type = style.defaultCaptionStyle.applying(book.captionStyle)
             let caption = composition.caption(for: photoID)
             let frame = captionEditingFrame(photoID, on: leaf, in: composition)
             let onPhoto = caption?.position == .inside || caption == nil
-            let font = type.fontName.flatMap { NSFont(name: $0, size: 12)?.fontName } ?? style.bodyFont
-            let alignment: TextAlignment = type.alignment == .center ? .center : (type.alignment == .right ? .trailing : .leading)
-            let object = EditorialObject.caption(page: leaf.id, photo: photoID)
+            let textStyle = CanvasTextStyle.caption(book: book, onPhoto: onPhoto, placeholder: tr("Caption"))
             positioned(
-                TextEditor(text: captionValue(photoID))
-                    .font(.custom(font, size: max(1, (type.pointSize ?? style.bodySize) * scale)))
-                    .multilineTextAlignment(alignment)
-                    .foregroundStyle(Color(cgColor: EditorialStyle.color(
-                        type.color ?? (onPhoto ? style.overlayCaptionInk : style.captionInk))))
-                    .scrollContentBackground(.hidden)
-                    .background(Color(cgColor: EditorialStyle.color(onPhoto ? style.overlayPaper : style.paper)))
-                    .overlay { Rectangle().strokeBorder(pine, lineWidth: 1.5).allowsHitTesting(false) }
-                    .focused($editorialFocus, equals: object)
-                    .checksSpelling()
-                    .accessibilityLabel(tr("Caption"))
-                    .onExitCommand(perform: endInlineTextEditing)
-                    .task(id: object) {
-                        await Task.yield()
-                        if NSApp.isActive && editingEditorial == object { editorialFocus = object }
-                    },
+                CanvasTextEditor(text: captionValue(photoID), style: textStyle, scale: scale,
+                                 accessibilityLabel: tr("Caption"), initialClickPoint: inlineEditClickPoint,
+                                 onExit: endInlineTextEditing)
+                    .padding(.horizontal, 4 * scale)
+                    .padding(.vertical, 3 * scale)
+                    .background(Color(cgColor: EditorialStyle.color(onPhoto ? style.overlayPaper : style.paper))
+                        .opacity(onPhoto ? style.overlayOpacity : 0.95))
+                    .overlay { Rectangle().strokeBorder(pine, lineWidth: 1.5).allowsHitTesting(false) },
                 in: scaled(frame, by: scale))
         }
     }

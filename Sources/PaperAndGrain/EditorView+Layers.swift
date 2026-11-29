@@ -118,9 +118,7 @@ extension EditorView {
             case let .story(role):
                 entries += [
                     EditorMenuEntry(tr("Edit Text", key: "layers.edit_text")) {
-                        let object = EditorialObject.page(leaf.id, role)
-                        selectEditorial(object, on: leaf)
-                        editingEditorial = object
+                        beginEditorialEditing(.page(leaf.id, role), on: leaf)
                     },
                     EditorMenuEntry(tr("Font and Paragraph…")) {
                         selectEditorial(.page(leaf.id, role), on: leaf)

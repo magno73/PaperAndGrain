@@ -104,8 +104,7 @@ extension EditorView {
                 pages[index].titleFrame = PageRect(frame, in: composition.bounds).clamped
             }
         }
-        selectEditorial(object, on: book.pages[index])
-        editingEditorial = object
+        beginEditorialEditing(object, on: book.pages[index])
     }
 
     func insertTextBox() {
@@ -121,6 +120,7 @@ extension EditorView {
         let y = max(safe.minY, safe.maxY - height - offset)
         let box = PageTextBox(frame: PageRect(CGRect(x: x, y: y, width: width, height: height), in: bounds))
         changeTextBoxes(on: page.id, name: tr("Insert Text Box")) { $0.append(box) }
+        autoGrowingBoxes.insert(box.id)
         beginInlineBoxEditing(box.id, in: page)
     }
 
@@ -144,10 +144,70 @@ extension EditorView {
         )
     }
 
-    func updateTextBoxFrame(_ id: UUID, on pageID: UUID, to frame: PageRect) {
+    func updateTextBoxFrame(_ id: UUID, on pageID: UUID, to frame: PageRect, heightChanged: Bool = false) {
+        if heightChanged { autoGrowingBoxes.remove(id) }
         changeTextBoxes(on: pageID, name: tr("Move or Resize Text Box")) { boxes in
             guard let index = boxes.firstIndex(where: { $0.id == id }) else { return }
             boxes[index].frame = frame.clamped
         }
+    }
+
+    /// Keynote-style vertical auto-grow while typing in a newly inserted box until manually resized.
+    func autoGrowTextBox(_ id: UUID, on pageID: UUID, requiredContentHeight: CGFloat, bounds: CGRect) {
+        guard autoGrowingBoxes.contains(id),
+              let pageIndex = book.pages.firstIndex(where: { $0.id == pageID }),
+              let boxIndex = book.pages[pageIndex].textBoxes?.firstIndex(where: { $0.id == id }),
+              let box = book.pages[pageIndex].textBoxes?[boxIndex],
+              bounds.height > 0 else { return }
+        let current = box.frame.rect(in: bounds)
+        let needed = requiredContentHeight + 2 * box.textInsetPoints + 4
+        guard needed > current.height + 1 else { return }
+        let maxHeight = max(current.height, bounds.maxY - current.minY)
+        let nextHeight = min(maxHeight, needed)
+        guard nextHeight > current.height + 0.5 else { return }
+        let grown = CGRect(x: current.minX, y: current.minY, width: current.width, height: nextHeight)
+        book.pages[pageIndex].textBoxes?[boxIndex].frame = PageRect(grown, in: bounds).clamped
+    }
+
+    /// Expands an overflowing text box vertically (up to the page bottom edge) in one undo step.
+    func fitTextBoxToContent(_ id: UUID, on pageID: UUID) {
+        guard let leaf = book.pages.first(where: { $0.id == pageID }),
+              let box = leaf.textBoxes?.first(where: { $0.id == id }) else { return }
+        let bounds = pageComposition(leaf).bounds
+        let current = box.frame.rect(in: bounds)
+        let innerWidth = max(1, current.width - 2 * box.textInsetPoints)
+        let needed = EditorialTypesetter.requiredHeight(PageComposition.boxText(box: box, book: book), width: innerWidth)
+            + 2 * box.textInsetPoints + 4
+        let available = max(current.height, bounds.maxY - current.minY)
+        let expanded = CGRect(x: current.minX, y: current.minY, width: current.width, height: min(available, max(current.height, needed)))
+        guard expanded.height > current.height + 0.5 else { return }
+        autoGrowingBoxes.remove(id)
+        changeTextBoxes(on: pageID, name: tr("Fit Text Box")) { boxes in
+            guard let index = boxes.firstIndex(where: { $0.id == id }) else { return }
+            boxes[index].frame = PageRect(expanded, in: bounds).clamped
+        }
+    }
+
+    func fitEditorialBlockToContent(_ role: PageComposition.TextRole, on pageID: UUID) {
+        guard let leaf = book.pages.first(where: { $0.id == pageID }) else { return }
+        let composition = pageComposition(leaf)
+        guard let block = composition.storyBlocks(page: leaf, book: book).first(where: { $0.role == role }) else { return }
+        let needed = EditorialTypesetter.requiredHeight(block.text, width: max(1, block.frame.width)) + 4
+        let available = max(block.frame.height, composition.bounds.maxY - block.frame.minY)
+        let expanded = CGRect(x: block.frame.minX, y: block.frame.minY, width: block.frame.width,
+                              height: min(available, max(block.frame.height, needed)))
+        guard expanded.height > block.frame.height + 0.5 else { return }
+        movePageText(role, on: pageID, to: PageRect(expanded, in: composition.bounds))
+    }
+
+    func fitCoverTextToContent(_ side: CoverSide) {
+        let geometry = BookCoverGeometry(book: book, front: side == .front)
+        guard let frame = geometry.titleFrame else { return }
+        let needed = EditorialTypesetter.requiredHeight(geometry.title, width: max(1, frame.width)) + 4
+        let available = max(frame.height, geometry.bounds.maxY - frame.minY)
+        let expanded = CGRect(x: frame.minX, y: frame.minY, width: frame.width,
+                              height: min(available, max(frame.height, needed)))
+        guard expanded.height > frame.height + 0.5 else { return }
+        moveCoverText(side, to: PageRect(expanded, in: geometry.bounds))
     }
 }

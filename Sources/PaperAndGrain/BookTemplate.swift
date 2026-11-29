@@ -224,7 +224,7 @@ struct EditorialStyle {
                                         titleFont: "Baskerville", bodyFont: "Baskerville", titleSize: 30, bodySize: 14,
                                         insetFraction: 0, columnFraction: 1, imageGap: 6, rule: false, folio: false)
 
-    private var mixedTitleScale: Double { identity == nil ? 0.61 : 0.75 }
+    var mixedTitleScale: Double { identity == nil ? 0.61 : 0.75 }
 
     func defaultTitleStyle(mixed: Bool) -> EditorialTextStyle {
         EditorialTextStyle(fontName: titleFont, pointSize: titleSize * (mixed ? mixedTitleScale : 1), alignment: .left)

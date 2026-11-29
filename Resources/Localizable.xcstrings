@@ -871,19 +871,19 @@
         }
       }
     },
-    "**Insert › Text Box** or **Page Heading**. Double-click to type on the page.": {
+    "**Insert › Text Box** or **Page Heading**. Double-click or press Return on a selected text frame to edit directly in place with live resize handles; press Esc to finish, or click **+** on the bottom edge when text overflows.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Insert › Text Box** or **Page Heading**. Double-click to type on the page."
+            "value": "**Insert › Text Box** or **Page Heading**. Double-click or press Return on a selected text frame to edit directly in place with live resize handles; press Esc to finish, or click **+** on the bottom edge when text overflows."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Inserisci › Box di testo** o **Titolo di pagina**. Doppio clic per scrivere nella pagina."
+            "value": "**Inserisci › Casella di testo** o **Titolo pagina**. Fai doppio clic o premi Invio su un riquadro di testo selezionato per modificarlo direttamente in pagina con le maniglie attive; premi Esc per terminare o clicca **+** sul bordo inferiore se il testo eccede."
           }
         }
       }
@@ -5054,6 +5054,23 @@
         }
       }
     },
+    "Expand box to fit text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand box to fit text"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espandi il riquadro per adattarlo al testo"
+          }
+        }
+      }
+    },
     "Expanded": {
       "extractionState": "manual",
       "localizations": {
@@ -5494,6 +5511,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riempi pagina"
+          }
+        }
+      }
+    },
+    "Fit Text Box": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit Text Box"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adatta riquadro di testo"
           }
         }
       }

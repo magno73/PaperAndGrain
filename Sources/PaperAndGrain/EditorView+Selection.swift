@@ -194,17 +194,93 @@ extension EditorView {
         selectedEditorial = nil
         canvasPhotoSelection = nil
         selectedPhoto = nil
-        inspector = .page
+        inspector = .text
     }
 
-    func beginInlineBoxEditing(_ id: UUID, in leaf: BookPage) {
+    func beginInlineBoxEditing(_ id: UUID, in leaf: BookPage, at point: CGPoint? = nil) {
         selectTextBox(id, in: leaf)
         writing = false
         writingBox = false
+        let initial = book.pages.first { $0.id == leaf.id }?.textBoxes?.first { $0.id == id }?.text ?? ""
+        textEditSession = TextEditSession(target: .box(pageID: leaf.id, boxID: id), initialText: initial)
+        inlineEditClickPoint = point
         inlineEditingBox = id
     }
 
+    func beginEditorialEditing(_ object: EditorialObject, on leaf: BookPage? = nil, at point: CGPoint? = nil) {
+        selectEditorial(object, on: leaf)
+        switch object {
+        case let .page(pageID, role):
+            let current = book.pages.first { $0.id == pageID }
+            let target: TextEditSession.Target = role == .title ? .heading(pageID: pageID) : .story(pageID: pageID)
+            let initial = role == .title ? (current?.heading ?? "") : (current?.text ?? "")
+            textEditSession = TextEditSession(target: target, initialText: initial)
+        case let .cover(side):
+            let initial = side == .front ? (book.cover?.title ?? book.title) : (book.cover?.backText ?? "")
+            textEditSession = TextEditSession(target: .cover(side), initialText: initial)
+        case let .caption(_, photoID):
+            textEditSession = TextEditSession(target: .caption(photoID: photoID),
+                                              initialText: indexedPhoto(photoID)?.caption ?? "")
+        case .storyGroup:
+            return
+        }
+        inlineEditClickPoint = point
+        editingEditorial = object
+    }
+
+    func beginTextEditingFromKeyboard() -> Bool {
+        guard editorInput.target == .canvas, cropSession == nil, browsingSpread == nil, mapAdjust == nil,
+              !isTypingText else { return false }
+        if let coverSide, selectedEditorial == .cover(coverSide) {
+            beginEditorialEditing(.cover(coverSide))
+            return true
+        }
+        guard let page else { return false }
+        if let selectedBox, page.textBoxes?.contains(where: { $0.id == selectedBox }) == true {
+            beginInlineBoxEditing(selectedBox, in: page)
+            return true
+        }
+        switch selectedEditorial {
+        case let .page(id, role)? where id == page.id:
+            beginEditorialEditing(.page(id, role), on: page)
+            return true
+        case let .storyGroup(id)? where id == page.id:
+            let blocks = pageComposition(page).storyBlocks(page: page, book: book)
+            if let target = blocks.first(where: { $0.role == .body }) ?? blocks.first {
+                beginEditorialEditing(.page(id, target.role), on: page)
+                return true
+            }
+            return false
+        default:
+            return false
+        }
+    }
+
+    func currentText(for target: TextEditSession.Target) -> String? {
+        switch target {
+        case let .box(pageID, boxID):
+            return book.pages.first { $0.id == pageID }?.textBoxes?.first { $0.id == boxID }?.text
+        case let .heading(pageID):
+            return book.pages.first { $0.id == pageID }.map { $0.heading ?? "" }
+        case let .story(pageID):
+            return book.pages.first { $0.id == pageID }?.text
+        case let .caption(photoID):
+            return indexedPhoto(photoID).map { $0.caption ?? "" }
+        case let .cover(side):
+            return side == .front ? (book.cover?.title ?? book.title) : (book.cover?.backText ?? "")
+        }
+    }
+
     func endInlineTextEditing() {
+        if let session = textEditSession {
+            textEditSession = nil
+            if let current = currentText(for: session.target), current != session.initialText, let undoManager {
+                undoTarget.registerTextEdit(undoManager, binding: $book, bookID: book.id,
+                                            target: session.target, previous: session.initialText,
+                                            name: tr("Edit Text"))
+            }
+        }
+        inlineEditClickPoint = nil
         if inlineEditingBox != nil || inlineBoxFocus != nil {
             inlineEditingBox = nil
             inlineBoxFocus = nil
@@ -212,6 +288,9 @@ extension EditorView {
         if editingEditorial != nil || editorialFocus != nil {
             editingEditorial = nil
             editorialFocus = nil
+        }
+        if let textView = NSApp.keyWindow?.firstResponder as? CanvasInlineTextView {
+            textView.window?.makeFirstResponder(nil)
         }
     }
 
@@ -227,7 +306,7 @@ extension EditorView {
         searchingPhotos = false
         writing = false
         writingBox = false
-        inspector = .page
+        inspector = .text
     }
 
     func deleteEditorSelection() -> Bool {

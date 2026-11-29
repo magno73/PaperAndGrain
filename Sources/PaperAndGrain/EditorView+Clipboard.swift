@@ -56,7 +56,10 @@ extension EditorView {
         guard let clip = copyObjects(), let index = book.pages.firstIndex(where: { $0.id == clip.pageID }),
               let selection = selectionLayers else { return }
         let layers = selection.layers
-        editPages(tr("Cut")) { $0[index].removeObjects(layers) }
+        endInlineTextEditing()
+        editPages(tr("Cut"), restoringStoryOnPageID: layers.contains(.story) ? clip.pageID : nil) {
+            $0[index].removeObjects(layers)
+        }
         clearCanvasSelection()
     }
 
@@ -71,6 +74,7 @@ extension EditorView {
             let box = CanvasClipboard.textBox(for: text, in: composition.bounds,
                                               safe: composition.bounds.insetBy(dx: inset, dy: inset))
             changeTextBoxes(on: leaf.id, name: tr("Paste")) { $0.append(box) }
+            autoGrowingBoxes.insert(box.id)
             if let updated = book.pages.first(where: { $0.id == leaf.id }) { setSelection([.textBox(box.id)], on: updated) }
         case nil:
             break
@@ -89,8 +93,10 @@ extension EditorView {
         guard let index = book.pages.firstIndex(where: { $0.id == leaf.id }) else { return }
         let pasted = clip.paste(into: book.pages[index], book: book)
         if !pasted.layers.isEmpty {
-            editPages(name) { $0[index] = pasted.page }
+            let storyChanged = book.pages[index].heading != pasted.page.heading
+                || book.pages[index].text != pasted.page.text
             endInlineTextEditing()
+            editPages(name, restoringStoryOnPageID: storyChanged ? leaf.id : nil) { $0[index] = pasted.page }
             setSelection(pasted.layers, on: book.pages[index])
         }
         let onPage = pasted.skipped.filter { $0 == .alreadyOnPage }.count

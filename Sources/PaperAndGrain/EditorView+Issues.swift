@@ -184,7 +184,7 @@ extension EditorView {
     private func openForEditing(_ issue: BookPDF.PreflightIssue, word: String) {
         switch (issue.destination(in: book), issue.target) {
         case let (.cover(front)?, _):
-            editingEditorial = .cover(front ? .front : .back)
+            beginEditorialEditing(.cover(front ? .front : .back))
         case let (.page(id)?, target?):
             guard let leaf = book.pages.first(where: { $0.id == id }) else { return }
             switch target {
@@ -192,7 +192,7 @@ extension EditorView {
                 let wanted: PageComposition.TextRole = leaf.heading?.localizedCaseInsensitiveContains(word) == true ? .title : .body
                 let roles = PageComposition(page: leaf, book: book).storyDrawingBlocks(page: leaf, book: book).map(\.role)
                 guard let role = roles.contains(wanted) ? wanted : storyRole(of: leaf) else { return }
-                editingEditorial = .page(leaf.id, role)
+                beginEditorialEditing(.page(leaf.id, role), on: leaf)
             case let .textBox(boxID):
                 if leaf.textBoxes?.contains(where: { $0.id == boxID }) == true { beginInlineBoxEditing(boxID, in: leaf) }
             case let .caption(photoID):

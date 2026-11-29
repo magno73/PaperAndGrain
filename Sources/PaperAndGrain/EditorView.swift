@@ -54,6 +54,15 @@ struct EditorView: View, Localizing {
 
     @State var editingEditorial: EditorialObject?
 
+    /// Active inline editing session, used to register one undo step when editing ends.
+    @State var textEditSession: TextEditSession?
+
+    /// Click point inside the text frame that started inline editing, for caret placement.
+    @State var inlineEditClickPoint: CGPoint?
+
+    /// Newly inserted text boxes auto-grow vertically while typing until manually resized in height.
+    @State var autoGrowingBoxes: Set<UUID> = []
+
     @State var coverSide: CoverSide?
 
 
@@ -585,6 +594,7 @@ struct EditorView: View, Localizing {
             }, onKeyboardTraversal: { editorInput.target = .none },
                                  onContextMenu: canvasMenu(at:), canTurnPages: canTurnPages(at:),
                                  onTurnPage: turnCanvasPage, onSelectAll: selectAllObjects,
+                                 onBeginTextEditing: beginTextEditingFromKeyboard,
                                  canBeginMarquee: canBeginMarquee(at:),
                                  onMarquee: { updateMarquee(from: $0, to: $1, ended: $2) },
                                  onDoubleClick: doubleClickCanvas(at:), onScroll: scrollCanvas(at:delta:),
@@ -704,15 +714,16 @@ struct EditorView: View, Localizing {
         side == .front ? book.cover?.frontPhotoID : book.cover?.backPhotoID
     }
 
-    func editPages(_ name: String, change: (inout [BookPage]) -> Void) {
+    func editPages(_ name: String, restoringStoryOnPageID: UUID? = nil, change: (inout [BookPage]) -> Void) {
         let previous = book.pages
         change(&book.pages)
-        registerUndo(previous, name: name)
+        registerUndo(previous, name: name, restoringStoryOnPageID: restoringStoryOnPageID)
     }
 
-    func registerUndo(_ previous: [BookPage], name: String) {
+    func registerUndo(_ previous: [BookPage], name: String, restoringStoryOnPageID: UUID? = nil) {
         guard previous != book.pages, let undoManager else { return }
-        undoTarget.register(undoManager, binding: $book, bookID: book.id, pages: previous, name: name)
+        undoTarget.register(undoManager, binding: $book, bookID: book.id, pages: previous, name: name,
+                            restoringStoryOnPageID: restoringStoryOnPageID)
     }
 }
 
@@ -731,6 +742,18 @@ struct NavigatorPreview<Content: View>: View, Equatable {
         lhs.target == rhs.target && lhs.book == rhs.book && lhs.directory == rhs.directory
             && lhs.original == rhs.original && lhs.originalPhoto == rhs.originalPhoto && lhs.mapReady == rhs.mapReady
     }
+}
+
+struct TextEditSession: Equatable {
+    enum Target: Equatable {
+        case box(pageID: UUID, boxID: UUID)
+        case heading(pageID: UUID)
+        case story(pageID: UUID)
+        case caption(photoID: UUID)
+        case cover(EditorView.CoverSide)
+    }
+    let target: Target
+    let initialText: String
 }
 
 struct CoverImage {
@@ -768,7 +791,8 @@ final class EditorUndo {
         manager.setActionName(name)
     }
 
-    func register(_ manager: UndoManager, binding: Binding<Book>, bookID: UUID, pages: [BookPage], name: String) {
+    func register(_ manager: UndoManager, binding: Binding<Book>, bookID: UUID, pages: [BookPage], name: String,
+                  restoringStoryOnPageID: UUID? = nil) {
         manager.registerUndo(withTarget: self) { [weak manager] target in
             guard let manager, binding.wrappedValue.id == bookID else { return }
             let current = binding.wrappedValue.pages
@@ -776,8 +800,10 @@ final class EditorUndo {
             binding.wrappedValue.pages = pages.map { page in
                 guard let latest = currentByID[page.id] else { return page }
                 var restored = page
-                restored.text = latest.text
-                restored.heading = latest.heading
+                if page.id != restoringStoryOnPageID {
+                    restored.text = latest.text
+                    restored.heading = latest.heading
+                }
                 restored.textBoxes = page.textBoxes?.map { box in
                     var restoredBox = box
                     restoredBox.text = latest.textBoxes?.first { $0.id == box.id }?.text ?? box.text
@@ -785,7 +811,44 @@ final class EditorUndo {
                 }
                 return restored
             }
-            target.register(manager, binding: binding, bookID: bookID, pages: current, name: name)
+            target.register(manager, binding: binding, bookID: bookID, pages: current, name: name,
+                            restoringStoryOnPageID: restoringStoryOnPageID)
+        }
+        manager.setActionName(name)
+    }
+
+    func registerTextEdit(_ manager: UndoManager, binding: Binding<Book>, bookID: UUID,
+                          target editTarget: TextEditSession.Target, previous: String, name: String) {
+        manager.registerUndo(withTarget: self) { [weak manager] target in
+            guard let manager, binding.wrappedValue.id == bookID else { return }
+            let current: String
+            switch editTarget {
+            case let .box(pageID, boxID):
+                guard let pageIndex = binding.wrappedValue.pages.firstIndex(where: { $0.id == pageID }),
+                      let boxIndex = binding.wrappedValue.pages[pageIndex].textBoxes?.firstIndex(where: { $0.id == boxID })
+                else { return }
+                current = binding.wrappedValue.pages[pageIndex].textBoxes?[boxIndex].text ?? ""
+                binding.wrappedValue.pages[pageIndex].textBoxes?[boxIndex].text = previous
+            case let .heading(pageID):
+                guard let pageIndex = binding.wrappedValue.pages.firstIndex(where: { $0.id == pageID }) else { return }
+                current = binding.wrappedValue.pages[pageIndex].heading ?? ""
+                binding.wrappedValue.pages[pageIndex].heading = previous.isEmpty ? nil : previous
+            case let .story(pageID):
+                guard let pageIndex = binding.wrappedValue.pages.firstIndex(where: { $0.id == pageID }) else { return }
+                current = binding.wrappedValue.pages[pageIndex].text
+                binding.wrappedValue.pages[pageIndex].text = previous
+            case let .caption(photoID):
+                guard let photoIndex = binding.wrappedValue.photos.firstIndex(where: { $0.id == photoID }) else { return }
+                current = binding.wrappedValue.photos[photoIndex].caption ?? ""
+                binding.wrappedValue.photos[photoIndex].caption = previous.isEmpty ? nil : previous
+            case let .cover(side):
+                var cover = binding.wrappedValue.cover ?? BookCover(title: binding.wrappedValue.title)
+                current = side == .front ? cover.title : (cover.backText ?? "")
+                if side == .front { cover.title = previous } else { cover.backText = previous.isEmpty ? nil : previous }
+                binding.wrappedValue.cover = cover
+            }
+            target.registerTextEdit(manager, binding: binding, bookID: bookID, target: editTarget,
+                                    previous: current, name: name)
         }
         manager.setActionName(name)
     }

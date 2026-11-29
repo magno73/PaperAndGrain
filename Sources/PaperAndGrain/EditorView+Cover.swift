@@ -97,20 +97,22 @@ extension EditorView {
 
     func coverEditorialText(_ side: CoverSide, geometry: BookCoverGeometry, frame: CGRect,
                                     bounds: CGRect, scale: CGFloat) -> some View {
-        let style = book.editorialStyle
         let front = side == .front
-        let defaults = front && book.template != nil ? style.defaultTitleStyle(mixed: false) : style.defaultBodyStyle
-        let override = book.coverTextStyle(front: front)
         let value = coverEditorialValue(side)
-        let type = defaults.applying(front && book.template != nil
-            ? style.fittedTitleStyle(value.wrappedValue, width: frame.width / scale, mixed: false, override: override)
-            : override)
+        let label = front ? tr("Title") : tr("Back Cover Text")
+        let textStyle = CanvasTextStyle.cover(front: front, book: book, geometry: geometry,
+                                              text: value.wrappedValue, width: max(1, frame.width / scale),
+                                              placeholder: label)
+        let overflows = geometry.title.length > 0
+            && (geometry.titleFrame.map { !EditorialTypesetter.fits(geometry.title, in: $0) } ?? false)
         return editableEditorialObject(.cover(side), content: geometry.title, value: value,
-                                       type: type, label: front ? tr("Title") : tr("Back Cover Text"),
+                                       textStyle: textStyle, label: label,
                                        frame: frame, bounds: bounds, scale: scale,
                                        targets: [scaled(geometry.photoFrame.intersection(geometry.bounds), by: scale)],
-                                       textInk: front ? style.titleInk : style.ink,
+                                       overflows: overflows,
+                                       onExpandOverflow: { fitCoverTextToContent(side) },
                                        onSelect: { selectEditorial(.cover(side)) },
+                                       onBeginEdit: { point in beginEditorialEditing(.cover(side), at: point) },
                                        onChange: { moveCoverText(side, to: PageRect($0, in: bounds)) })
     }
 

@@ -26,6 +26,10 @@ struct CanvasObjectControl<Content: View>: View {
     /// Set while the object belongs to a selection of several: a drag reports its translation (in
     /// `moveSpace` points, `ended` on release) so the editor moves the whole selection; no swap, no own preview.
     var groupMove: ((_ translation: CGSize, _ ended: Bool) -> Void)? = nil
+    /// Shows a Keynote-style "+" overflow badge on the bottom edge of a selected text object.
+    var overflows = false
+    var overflowHelp = ""
+    var onExpandOverflow: (() -> Void)? = nil
     let onSelect: () -> Void
     let onNudge: (CGSize) -> Bool
     let onChange: (CGRect) -> Void
@@ -95,6 +99,12 @@ struct CanvasObjectControl<Content: View>: View {
                         .overlay {
                             CanvasResizeHandles(size: reachable.size, showsWidthHandles: showsWidthHandles,
                                                 widthGesture: { drag($0, widthOnly: true) }, gesture: { drag($0) })
+                        }
+                        .overlay(alignment: .bottom) {
+                            if overflows, let onExpandOverflow {
+                                CanvasTextOverflowBadge(helpText: overflowHelp, onExpand: onExpandOverflow)
+                                    .offset(y: 7.5)
+                            }
                         }
                         .offset(x: reachable.minX, y: reachable.minY)
                 }

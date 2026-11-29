@@ -589,7 +589,8 @@ extension EditorView {
         // Inline editors sit above other text, while the active crop intercepts clicks within its frame.
         if let editingEditorial, case let .page(id, role) = editingEditorial, id == leaf.id,
            let block = blocks.first(where: { $0.role == role }) {
-            regions.append(Region(frame: block.frame, target: .story(role)))
+            regions.append(Region(frame: editorialEditingFrame(for: block, in: leaf, composition: composition),
+                                  target: .story(role)))
         }
         if case let .caption(id, photoID)? = editingEditorial, id == leaf.id,
            composition.photos.contains(where: { $0.id == photoID }) {
@@ -611,7 +612,7 @@ extension EditorView {
         storyBacking(backings, scale: scale)
         ForEach(blocks) { block in
             let targets = alignmentTargets(in: composition, at: scale, excluding: .editorial(block.role), blocks: blocks)
-            canvasEditorialText(block, in: leaf, bounds: bounds, scale: scale, targets: targets)
+            canvasEditorialText(block, in: leaf, composition: composition, bounds: bounds, scale: scale, targets: targets)
         }
     }
 
@@ -699,79 +700,90 @@ extension EditorView {
         })
     }
 
-    func canvasEditorialText(_ block: PageComposition.TextBlock, in leaf: BookPage, bounds: CGRect,
-                                     scale: CGFloat, targets: [CGRect]) -> some View {
+    /// Untouched story blocks expand to the full available story area while editing so short stories
+    /// never cramp into a one-line scrolling box.
+    func editorialEditingFrame(for block: PageComposition.TextBlock, in leaf: BookPage,
+                               composition: PageComposition) -> CGRect {
+        guard let story = composition.story else { return block.frame }
+        if block.role == .body, leaf.storyFrame == nil {
+            let available = max(block.frame.height, story.maxY - block.frame.minY)
+            return CGRect(x: block.frame.minX, y: block.frame.minY, width: block.frame.width, height: available)
+        }
+        if block.role == .title, leaf.titleFrame == nil {
+            let available = max(block.frame.height, min(story.maxY - block.frame.minY, max(block.frame.height + 24, story.height * 0.45)))
+            return CGRect(x: block.frame.minX, y: block.frame.minY, width: block.frame.width, height: available)
+        }
+        return block.frame
+    }
+
+    func canvasEditorialText(_ block: PageComposition.TextBlock, in leaf: BookPage, composition: PageComposition,
+                                     bounds: CGRect, scale: CGFloat, targets: [CGRect]) -> some View {
         let title = block.role == .title
-        let style = book.editorialStyle
-        let mixed = leaf.effectiveLayout == .mixed
         let overPhoto = leaf.arrangement == .textOverPhoto
-        let type = title
-            ? style.defaultTitleStyle(mixed: mixed).applying(
-                style.fittedTitleStyle(leaf.heading, width: block.frame.width, mixed: mixed, override: book.titleStyle(for: leaf))
-            )
-            : style.defaultBodyStyle.applying(book.bodyStyle(for: leaf))
+        let label = title ? tr("Heading") : tr("Story")
+        let editRect = editorialEditingFrame(for: block, in: leaf, composition: composition)
+        let textStyle = CanvasTextStyle.editorial(role: block.role, page: leaf, book: book,
+                                                  width: block.frame.width, overPhoto: overPhoto, placeholder: label)
         let object = EditorialObject.page(leaf.id, block.role)
+        let overflows = block.text.length > 0 && !EditorialTypesetter.fits(block.text, in: block.frame)
         return editableEditorialObject(object, content: block.text, value: pageEditorialText(block.role, on: leaf.id),
-                                       type: type, label: title ? tr("Heading") : tr("Story"),
-                                       frame: scaled(block.frame, by: scale), bounds: bounds, scale: scale, targets: targets,
-                                       textInk: title ? (overPhoto ? style.overlayTitleInk : style.titleInk)
-                                           : (overPhoto ? style.overlayInk : style.ink),
-                                       textPaper: overPhoto ? style.overlayPaper : style.paper,
+                                       textStyle: textStyle, label: label,
+                                       frame: scaled(block.frame, by: scale),
+                                       editingFrame: scaled(editRect, by: scale),
+                                       bounds: bounds, scale: scale, targets: targets,
+                                       moveSpace: .named(leaf.id),
+                                       overflows: overflows,
+                                       onExpandOverflow: { fitEditorialBlockToContent(block.role, on: leaf.id) },
                                        groupMember: isGroupMember(.story, on: leaf.id),
                                        groupMove: groupMove(.story, on: leaf, scale: scale),
                                        onSelect: { selectEditorial(object, on: leaf) },
+                                       onBeginEdit: { point in beginEditorialEditing(object, on: leaf, at: point) },
                                        onChange: { movePageText(block.role, on: leaf.id, to: PageRect($0, in: bounds)) })
     }
 
     @ViewBuilder func editableEditorialObject(
-        _ object: EditorialObject, content: NSAttributedString, value: Binding<String>, type: EditorialTextStyle,
-        label: String, frame: CGRect, bounds: CGRect, scale: CGFloat, targets: [CGRect],
-        textInk: UInt32? = nil, textPaper: UInt32? = nil, groupMember: Bool = false,
+        _ object: EditorialObject, content: NSAttributedString, value: Binding<String>, textStyle: CanvasTextStyle,
+        label: String, frame: CGRect, editingFrame: CGRect? = nil, bounds: CGRect, scale: CGFloat, targets: [CGRect],
+        moveSpace: CoordinateSpace = .global, overflows: Bool = false,
+        onExpandOverflow: (() -> Void)? = nil, groupMember: Bool = false,
         groupMove: ((CGSize, Bool) -> Void)? = nil,
-        onSelect: @escaping () -> Void, onChange: @escaping (CGRect) -> Void
+        onSelect: @escaping () -> Void, onBeginEdit: @escaping (CGPoint?) -> Void, onChange: @escaping (CGRect) -> Void
     ) -> some View {
         let style = book.editorialStyle
         let name = content.length == 0 ? label : content.string
+        let expandHelp = tr("Expand box to fit text")
         if editingEditorial == object {
-            let alignment: TextAlignment = type.alignment == .center ? .center : (type.alignment == .right ? .trailing : .leading)
-            let font = type.fontName.flatMap { NSFont(name: $0, size: 12)?.fontName } ?? style.bodyFont
-            let editor = TextEditor(text: value)
-                .font(.custom(font, size: max(1, (type.pointSize ?? style.bodySize) * scale)))
-                .multilineTextAlignment(alignment)
-                .foregroundStyle(Color(cgColor: EditorialStyle.color(type.color ?? textInk ?? style.ink)))
-                .scrollContentBackground(.hidden)
-                .background(Color(cgColor: EditorialStyle.color(textPaper ?? style.paper)))
-                .overlay { Rectangle().strokeBorder(pine, lineWidth: 1.5).allowsHitTesting(false) }
-                .focused($editorialFocus, equals: object)
-                .checksSpelling()
-                .accessibilityLabel(label)
-                .onExitCommand(perform: endInlineTextEditing)
-                .task(id: object) {
-                    await Task.yield()
-                    if NSApp.isActive && editingEditorial == object { editorialFocus = object }
-                }
-            positioned(editor, in: frame).zIndex(1)
-        } else if !frame.isEmpty {
-            let beginEditing = {
-                onSelect()
-                editingEditorial = object
+            let activeFrame = editingFrame ?? frame
+            CanvasEditableTextFrame(frame: activeFrame, bounds: bounds,
+                                    minimumSize: CGSize(width: 55 * scale, height: 22 * scale),
+                                    alignmentTargets: targets, moveSpace: moveSpace,
+                                    overflows: overflows, overflowHelp: expandHelp,
+                                    onExpandOverflow: onExpandOverflow,
+                                    onResize: { nextFrame, _ in onChange(nextFrame) }) { _ in
+                CanvasTextEditor(text: value, style: textStyle, scale: scale,
+                                 accessibilityLabel: label, initialClickPoint: inlineEditClickPoint,
+                                 onExit: endInlineTextEditing)
             }
+            .zIndex(1)
+        } else if !frame.isEmpty {
             CanvasObjectControl(frame: frame, bounds: bounds, selected: selectedEditorial == object,
                                 minimumSize: CGSize(width: 55 * scale, height: 22 * scale), accessibilityName: name,
-                                alignmentTargets: targets, showsWidthHandles: true, onDoubleClick: beginEditing,
+                                alignmentTargets: targets, showsWidthHandles: true, moveSpace: moveSpace,
+                                onDoubleClickAt: { onBeginEdit($0) },
                                 outlined: groupMember, groupMove: groupMove,
+                                overflows: overflows, overflowHelp: expandHelp, onExpandOverflow: onExpandOverflow,
                                 onSelect: { activateCanvas(onSelect) },
                                 onNudge: { nudgeFromKeyboard($0, selecting: onSelect) }, onChange: onChange) { _ in
                 if content.length == 0 {
                     Text(label)
-                        .font(.custom(type.fontName ?? style.bodyFont, size: max(9, (type.pointSize ?? style.bodySize) * scale)))
+                        .font(.custom(textStyle.fontName, size: max(9, textStyle.pointSize * scale)))
                         .foregroundStyle(Color(cgColor: EditorialStyle.color(style.accent)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
                     editorialText(content, scale: scale)
                 }
             }
-            .accessibilityAction(named: Text(tr("Edit Text")), beginEditing)
+            .accessibilityAction(named: Text(tr("Edit Text"))) { onBeginEdit(nil) }
         }
     }
 
@@ -782,20 +794,58 @@ extension EditorView {
         let empty = box.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let label = tr("Text Box")
         let frame = box.frame.rect(in: bounds)
+        let pageBounds = pageComposition(leaf).bounds
+        let bookFrame = box.frame.rect(in: pageBounds)
+        let innerBookFrame = bookFrame.insetBy(dx: box.textInsetPoints, dy: box.textInsetPoints)
+        let attributed = empty ? NSAttributedString() : PageComposition.boxText(box: box, book: book)
+        let overflows = !empty && !EditorialTypesetter.fits(attributed, in: innerBookFrame)
+        let expandHelp = tr("Expand box to fit text")
+        let inset = box.textInsetPoints * scale
         if inlineEditingBox == box.id && leaf.id == page?.id {
-            positioned(inlineBoxEditor(box, leaf: leaf, scale: scale), in: frame)
-                .zIndex(1)
+            let textStyle = CanvasTextStyle.textBox(box, book: book, placeholder: label)
+            let clickInText = inlineEditClickPoint.map { CGPoint(x: max(0, $0.x - inset), y: max(0, $0.y - inset)) }
+            CanvasEditableTextFrame(frame: frame, bounds: bounds,
+                                    minimumSize: CGSize(width: 88 * scale, height: 40 * scale),
+                                    alignmentTargets: alignmentTargets, moveSpace: .named(leaf.id),
+                                    overflows: overflows, overflowHelp: expandHelp,
+                                    onExpandOverflow: { fitTextBoxToContent(box.id, on: leaf.id) },
+                                    onResize: { nextFrame, heightChanged in
+                updateTextBoxFrame(box.id, on: leaf.id, to: PageRect(nextFrame, in: bounds),
+                                   heightChanged: heightChanged)
+            }) { _ in
+                CanvasTextEditor(text: textInBox(box.id, on: leaf.id), style: textStyle, scale: scale,
+                                 accessibilityLabel: tr("Text Box on Page"), initialClickPoint: clickInText,
+                                 onContentHeightChange: { height in
+                    autoGrowTextBox(box.id, on: leaf.id, requiredContentHeight: height, bounds: pageBounds)
+                }, onExit: endInlineTextEditing)
+                .padding(inset)
+                .background(box.fill(paper: style.paper).map { Color(cgColor: EditorialStyle.color($0)) })
+                .overlay {
+                    if let border = box.border(ink: style.ink) {
+                        Rectangle().strokeBorder(Color(cgColor: EditorialStyle.color(border.color)),
+                                                 lineWidth: max(0.5, border.width * scale))
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .zIndex(1)
         } else {
             CanvasObjectControl(frame: frame, bounds: bounds, selected: active,
                                    minimumSize: CGSize(width: 88 * scale, height: 40 * scale),
                                    accessibilityName: empty ? label : box.text,
                                    alignmentTargets: alignmentTargets, showsWidthHandles: true,
-                                   onDoubleClick: { beginInlineBoxEditing(box.id, in: leaf) },
+                                   moveSpace: .named(leaf.id),
+                                   onDoubleClickAt: { beginInlineBoxEditing(box.id, in: leaf, at: $0) },
                                    outlined: isGroupMember(.textBox(box.id), on: leaf.id),
                                    groupMove: groupMove(.textBox(box.id), on: leaf, scale: scale),
+                                   overflows: overflows, overflowHelp: expandHelp,
+                                   onExpandOverflow: { fitTextBoxToContent(box.id, on: leaf.id) },
                                    onSelect: { activateCanvas { selectTextBox(box.id, in: leaf) } },
                                    onNudge: { nudgeFromKeyboard($0) { selectTextBox(box.id, in: leaf) } },
-                                   onChange: { updateTextBoxFrame(box.id, on: leaf.id, to: PageRect($0, in: bounds)) }) { _ in
+                                   onChange: { nextFrame in
+                updateTextBoxFrame(box.id, on: leaf.id, to: PageRect(nextFrame, in: bounds),
+                                   heightChanged: abs(nextFrame.height - frame.height) > 0.5)
+            }) { _ in
                 Group {
                     if empty {
                         Text(label)
@@ -803,10 +853,10 @@ extension EditorView {
                             .foregroundStyle(Color(cgColor: EditorialStyle.color(style.accent)))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     } else {
-                        editorialText(PageComposition.boxText(box: box, book: book), scale: scale)
+                        editorialText(attributed, scale: scale)
                     }
                 }
-                .padding(box.textInsetPoints * scale)
+                .padding(inset)
                 .background(box.fill(paper: style.paper).map { Color(cgColor: EditorialStyle.color($0)) }
                     .opacity(empty ? 0.82 : 1))
                 .overlay {
@@ -826,29 +876,6 @@ extension EditorView {
                 beginInlineBoxEditing(box.id, in: leaf)
             }
         }
-    }
-
-    func inlineBoxEditor(_ box: PageTextBox, leaf: BookPage, scale: CGFloat) -> some View {
-        let style = book.editorialStyle
-        let type = style.defaultBodyStyle.applying(book.bodyStyle(for: box))
-        let font = type.fontName.flatMap { NSFont(name: $0, size: 12)?.fontName } ?? style.bodyFont
-        let alignment: TextAlignment = type.alignment == .center ? .center : (type.alignment == .right ? .trailing : .leading)
-        return TextEditor(text: textInBox(box.id, on: leaf.id))
-            .font(.custom(font, size: max(1, (type.pointSize ?? style.bodySize) * scale)))
-            .multilineTextAlignment(alignment)
-            .foregroundStyle(Color(cgColor: EditorialStyle.color(type.color ?? style.ink)))
-            .scrollContentBackground(.hidden)
-            .focused($inlineBoxFocus, equals: box.id)
-            .checksSpelling()
-            .padding(max(0, box.textInsetPoints * scale - 4))
-            .background(Color(cgColor: EditorialStyle.color(box.fill(paper: style.paper) ?? style.paper)).opacity(box.hidesBackground == true ? 0.7 : 1))
-            .overlay { Rectangle().strokeBorder(pine, lineWidth: 1.5).allowsHitTesting(false) }
-            .onExitCommand(perform: endInlineTextEditing)
-            .accessibilityLabel(tr("Text Box on Page"))
-            .task(id: box.id) {
-                await Task.yield()
-                if NSApp.isActive && inlineEditingBox == box.id { inlineBoxFocus = box.id }
-            }
     }
 
     func editorialText(_ contents: NSAttributedString, scale: CGFloat) -> some View {
