@@ -34,9 +34,12 @@ enum BookPDF {
     /// `progress` receives the completed fraction, from 0 to 1, after each sheet. It is called on the
     /// exporting thread.
     static func write(_ book: Book, directory: URL, to destination: URL,
+                      allowTextOverflow: Bool = false,
                       progress: (@Sendable (Double) -> Void)? = nil) throws {
         let meter = ProgressMeter(total: sheetCount(book, settings: nil), report: progress)
-        try render(book, directory: directory, output: Output(settings: nil), to: destination, meter: meter)
+        try render(book, directory: directory,
+                   output: Output(settings: nil, allowTextOverflow: allowTextOverflow),
+                   to: destination, meter: meter)
         meter.finish()
     }
 
@@ -47,6 +50,7 @@ enum BookPDF {
     }
 
     static func writePrint(_ book: Book, directory: URL, to destination: URL, color: ColorOverride? = nil,
+                           allowTextOverflow: Bool = false,
                            progress: (@Sendable (Double) -> Void)? = nil) throws {
         let settings = book.printSettings ?? PrintSettings()
         let meter = ProgressMeter(total: sheetCount(book, settings: settings) + (book.cover == nil ? 0 : 1),
@@ -54,12 +58,14 @@ enum BookPDF {
         let bleed = PageBleed(uniform: settings.bleedMM * pointsPerMM)
         let converter = try colorConverter(book, directory: directory, override: color)
         try writeFolder(destination, names: ["Interior.pdf", "Cover.pdf"]) { scratch in
-            try render(book, directory: directory, output: Output(settings: settings, bleed: bleed, converter: converter),
+            try render(book, directory: directory,
+                       output: Output(settings: settings, bleed: bleed, converter: converter,
+                                      allowTextOverflow: allowTextOverflow),
                        to: scratch.appendingPathComponent("Interior.pdf"), meter: meter)
             if let cover = book.cover {
                 try render(book, directory: directory,
                            output: Output(settings: settings, bleed: bleed, genericCover: cover, interior: false,
-                                          converter: converter),
+                                          converter: converter, allowTextOverflow: allowTextOverflow),
                            to: scratch.appendingPathComponent("Cover.pdf"), meter: meter)
             }
         }
@@ -69,6 +75,7 @@ enum BookPDF {
     /// Writes the files of a print-service product (`PrintPlan`): one PDF at `destination`, or a folder
     /// with the interior and cover files the printer names. Every product goes through this one path.
     static func write(_ book: Book, directory: URL, plan: PrintPlan, to destination: URL, color: ColorOverride? = nil,
+                      allowTextOverflow: Bool = false,
                       progress: (@Sendable (Double) -> Void)? = nil) throws {
         guard plan.size(for: book) != nil else { throw ExportError.sizeNotOffered }
         let settings = plan.interiorSettings(for: book)
@@ -87,7 +94,8 @@ enum BookPDF {
         let converter = try colorConverter(book, directory: directory, override: color)
         let flattens = plan.profile.color.flattenTransparency == true
         let interior = Output(settings: settings, bleed: bleed, coverPages: coverPages, imposition: imposition,
-                              converter: converter, flattensTransparency: flattens)
+                              converter: converter, flattensTransparency: flattens,
+                              allowTextOverflow: allowTextOverflow)
         let files = plan.profile.files
         switch files.arrangement {
         case .single:
@@ -102,7 +110,8 @@ enum BookPDF {
                 if let flat {
                     try render(book, directory: directory,
                                output: Output(settings: settings, bleed: bleed, flatCover: flat, interior: false,
-                                              converter: converter, flattensTransparency: flattens),
+                                              converter: converter, flattensTransparency: flattens,
+                                              allowTextOverflow: allowTextOverflow),
                                to: scratch.appendingPathComponent(files.coverName), meter: meter)
                 }
             }
@@ -662,7 +671,11 @@ enum BookPDF {
         var converter: CMYKConverter?
         /// The printer asks for no live transparency.
         var flattensTransparency = false
+        /// When true (the author chose "Export Anyway…"), overflowing text is clipped to its frame instead of aborting.
+        var allowTextOverflow = false
     }
+
+    @TaskLocal private static var allowTextOverflow = false
 
     /// The converter for the book's color output: nil for sRGB; a missing or changed profile stops the
     /// export (the preflight reports it first).
@@ -693,7 +706,9 @@ enum BookPDF {
         // Every color drawn while the document is written reads the output profile from here.
         try PrintColor.$converter.withValue(output.converter) {
             try PrintColor.$flattensTransparency.withValue(output.flattensTransparency) {
-                try renderDocument(book, directory: directory, output: output, to: temporary, meter: meter)
+                try Self.$allowTextOverflow.withValue(output.allowTextOverflow) {
+                    try renderDocument(book, directory: directory, output: output, to: temporary, meter: meter)
+                }
             }
         }
         try Task.checkCancellation()
@@ -1321,6 +1336,8 @@ enum BookPDF {
 
     private static func drawText(_ text: NSAttributedString, in rect: CGRect, overflow: ExportError,
                                  context: CGContext) throws {
-        if !EditorialTypesetter.draw(text, in: rect, context: context) { throw overflow }
+        if !EditorialTypesetter.draw(text, in: rect, context: context), !allowTextOverflow {
+            throw overflow
+        }
     }
 }

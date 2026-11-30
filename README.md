@@ -6,7 +6,7 @@ A native, local-first Mac editor for travel photobooks with CMYK print PDF expor
 
 Everything runs on your Mac: photos are copied into self-contained `.papergrain` packages, analysed locally, and never uploaded. The only network request the app can make is a one-time fetch from `eci.org` when you explicitly click **Download PSO Coated v3 from ECI…**. The interface is available in English and Italian (**Settings**, ⌘,).
 
-> **Public beta:** used to build real books and backed by 406 automated tests, currently tested on macOS 27 (macOS 14, 15 and 26 are supported in code and CI, not yet tested interactively). Print PDFs are not certified PDF/X: check every PDF with your print shop before ordering.
+> **Public beta:** used to build real books and backed by 407 automated tests, currently tested on macOS 27 (macOS 14, 15 and 26 are supported in code and CI, not yet tested interactively). Print PDFs are not certified PDF/X: check every PDF with your print shop before ordering.
 
 ## Demo
 

@@ -280,6 +280,30 @@ final class IssuesTests: XCTestCase {
         }
     }
 
+    func testExportAnywayWritesPDFWhenTextOverflows() throws {
+        let longText = Array(repeating: "Parole troppo lunghe per il riquadro di testo.", count: 80).joined(separator: " ")
+        let page = BookPage(layout: .text, text: longText)
+        let book = Book(title: "Overflow Export", pages: [page])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("overflow-export-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let pdfURL = dir.appendingPathComponent("out.pdf")
+
+        // Strict default still throws textOverflow (preserving CLI and regression contracts).
+        XCTAssertThrowsError(try BookPDF.write(book, directory: dir, to: pdfURL)) { error in
+            guard case BookPDF.ExportError.textOverflow(1) = error else {
+                return XCTFail("Expected textOverflow(1), got \(error)")
+            }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pdfURL.path))
+
+        // Export Anyway writes the PDF without aborting on text overflow.
+        try BookPDF.write(book, directory: dir, to: pdfURL, allowTextOverflow: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pdfURL.path))
+        let data = try Data(contentsOf: pdfURL)
+        XCTAssertTrue(data.starts(with: Data("%PDF".utf8)))
+    }
+
     /// Timing of the live check on a real package. Set `PAPERGRAIN_PREFLIGHT_BOOK` to a book built
     /// with `cli build` (the status document records the 50-page, 150-photo case); it is skipped otherwise.
     /// For a release build: `swift test -c release -Xswiftc -enable-testing --filter testPreflightTiming`.

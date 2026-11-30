@@ -1211,6 +1211,7 @@ final class Workspace: ObservableObject {
 
     private func export(to destination: URL, from directory: URL, request: PDFExportRequest) {
         let snapshot = book
+        problem = nil
         exporting = true
         exportProgress = 0
         exportTask = Task {
@@ -1226,11 +1227,14 @@ final class Workspace: ObservableObject {
                 let worker = Task.detached(priority: .userInitiated) {
                     switch request {
                     case .proof:
-                        try BookPDF.write(snapshot, directory: directory, to: destination, progress: progress)
+                        try BookPDF.write(snapshot, directory: directory, to: destination,
+                                          allowTextOverflow: true, progress: progress)
                     case .printPackage:
-                        try BookPDF.writePrint(snapshot, directory: directory, to: destination, progress: progress)
+                        try BookPDF.writePrint(snapshot, directory: directory, to: destination,
+                                               allowTextOverflow: true, progress: progress)
                     case let .service(plan):
-                        try BookPDF.write(snapshot, directory: directory, plan: plan, to: destination, progress: progress)
+                        try BookPDF.write(snapshot, directory: directory, plan: plan, to: destination,
+                                          allowTextOverflow: true, progress: progress)
                     }
                 }
                 try await withTaskCancellationHandler {
@@ -1238,6 +1242,7 @@ final class Workspace: ObservableObject {
                 } onCancel: {
                     worker.cancel()
                 }
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
             } catch is CancellationError {
                 return
             } catch {
