@@ -132,7 +132,7 @@ struct IssueScroll<Content: View>: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            content
+            content.fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 content
                     .padding(.trailing, 8)

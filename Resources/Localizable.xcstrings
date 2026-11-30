@@ -6391,24 +6391,6 @@
         }
       }
     },
-    "Hide details": {
-      "comment": "Toggle label in the Export PDF preflight banner.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide details"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nascondi dettagli"
-          }
-        }
-      }
-    },
     "Hide the similar photos": {
       "extractionState": "manual",
       "localizations": {
@@ -11559,24 +11541,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra guide di stampa"
-          }
-        }
-      }
-    },
-    "Show details": {
-      "comment": "Toggle label in the Export PDF preflight banner.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show details"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostra dettagli"
           }
         }
       }

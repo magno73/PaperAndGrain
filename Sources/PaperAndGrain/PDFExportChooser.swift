@@ -35,7 +35,6 @@ struct PDFExportChooser: View, Localizing {
     /// The text the fields started with, to tell what the author changed.
     @State private var initialTyped: [PrintMeasure: String] = [:]
     @State private var report: BookPDF.Preflight?
-    @State private var showsProblemDetails = false
 
     private enum Choice: Hashable {
         case proof, printPackage, bookProfile, other
@@ -68,25 +67,41 @@ struct PDFExportChooser: View, Localizing {
     private let pine = Theme.accent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(tr("Export PDF"))
-                .font(.system(size: 23, weight: .semibold, design: .serif))
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 6) {
-                ForEach(choices, id: \.self, content: option)
+        let canExport = request != nil && report?.canExportPDF == true
+        let exportWithProblems = canExport && report?.blockers.isEmpty == false
+        VStack(spacing: 0) {
+            HStack {
+                Text(tr("Export PDF"))
+                    .font(.system(size: 22, weight: .semibold, design: .serif))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
             }
-            if choice == .printPackage, let name = book.printSettings?.colorOutput?.profile?.name,
-               book.printSettings?.writesCMYK == true {
-                Text(tr("CMYK with %@. Not a certified PDF/X file; check it with your printer’s preflight.", name))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 22)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(spacing: 6) {
+                        ForEach(choices, id: \.self, content: option)
+                    }
+                    if choice == .printPackage, let name = book.printSettings?.colorOutput?.profile?.name,
+                       book.printSettings?.writesCMYK == true {
+                        Text(tr("CMYK with %@. Not a certified PDF/X file; check it with your printer’s preflight.", name))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if choice == .other { otherPicker }
+                    if let plan = basePlan { serviceOptions(plan) }
+                    preflight
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, 16)
             }
-            if choice == .other { otherPicker }
-            if let plan = basePlan { serviceOptions(plan) }
-            preflight
-            let canExport = request != nil && report?.canExportPDF == true
-            let exportWithProblems = canExport && report?.blockers.isEmpty == false
+
+            Divider()
+
             HStack {
                 Spacer()
                 Button(tr("Cancel"), action: cancel).keyboardShortcut(.cancelAction)
@@ -100,9 +115,10 @@ struct PDFExportChooser: View, Localizing {
                 .tint(pine)
                 .disabled(!canExport)
             }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
         }
-        .padding(22)
-        .frame(width: 490)
+        .frame(width: 500, height: 560)
         .onChange(of: otherID) { _, id in
             let profile = catalog.profile(id)
             otherSizeID = profile?.size(matching: book.format)?.id ?? profile?.sizes.first?.id
@@ -296,9 +312,9 @@ struct PDFExportChooser: View, Localizing {
     }
 
     /// Checks shown before choosing where to save. Fatal problems disable Export; non-fatal problems
-    /// and warnings still let the author export, and clicking any issue (or the summary row) reveals details.
+    /// and warnings still let the author export, and clicking any issue (or the summary note) opens it.
     private var preflight: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(tr("Preflight"))
                     .font(.headline)
@@ -309,20 +325,18 @@ struct PDFExportChooser: View, Localizing {
                 }
             }
             if let report {
-                IssueScroll(maxHeight: 220) {
-                    IssueList(report: report, language: language, emptyText: tr("No problems found"),
-                              open: openIssue, fix: fix)
-                }
+                IssueList(report: report, language: language, emptyText: tr("No problems found"),
+                          open: openIssue, fix: fix)
                 if !report.canExportPDF {
-                    problemBanner(
+                    problemFooter(
                         title: tr("Fix these problems to export the PDF."),
-                        issues: report.fatalBlockers,
+                        firstIssue: report.fatalBlockers.first,
                         fatal: true
                     )
                 } else if !report.blockers.isEmpty {
-                    problemBanner(
+                    problemFooter(
                         title: tr("You can still export, or click a problem to fix it first."),
-                        issues: report.blockers,
+                        firstIssue: report.blockers.first,
                         fatal: false
                     )
                 } else if !report.warnings.isEmpty {
@@ -346,7 +360,6 @@ struct PDFExportChooser: View, Localizing {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .task(id: checkedProfile) {
             report = nil
-            showsProblemDetails = false
             let book = book
             let directory = directory
             let checked = checkedProfile
@@ -367,52 +380,33 @@ struct PDFExportChooser: View, Localizing {
             .foregroundStyle(report.canExportPDF ? Color.secondary : Color.red)
     }
 
-    private func problemBanner(title: String, issues: [BookPDF.PreflightIssue], fatal: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    @ViewBuilder private func problemFooter(title: String, firstIssue: BookPDF.PreflightIssue?,
+                                            fatal: Bool) -> some View {
+        if let firstIssue, let openIssue {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { showsProblemDetails.toggle() }
+                openIssue(firstIssue)
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: showsProblemDetails ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                HStack(spacing: 6) {
                     Text(title)
                         .font(.caption.weight(fatal ? .medium : .regular))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Text(showsProblemDetails ? tr("Hide details") : tr("Show details"))
-                        .font(.caption)
+                    Text(tr("Show", key: "preflight.show_issue"))
+                        .font(.caption.weight(.medium))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
                 }
                 .foregroundStyle(fatal ? Color.red : pine)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            if showsProblemDetails {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(issues) { issue in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: issue.problem.symbol)
-                                .font(.caption)
-                                .foregroundStyle(fatal ? .red : .orange)
-                                .frame(width: 14)
-                            Text(issue.message(language: language))
-                                .font(.caption)
-                                .foregroundStyle(.primary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 4)
-                            if let openIssue {
-                                Button(tr("Show", key: "preflight.show_issue")) {
-                                    openIssue(issue)
-                                }
-                                .controlSize(.mini)
-                            }
-                        }
-                    }
-                }
-                .padding(8)
-                .background(.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
+            .padding(.top, 2)
+        } else {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(fatal ? Color.red : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
