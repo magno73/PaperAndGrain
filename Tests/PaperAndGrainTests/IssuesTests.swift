@@ -207,10 +207,12 @@ final class IssuesTests: XCTestCase {
 
     func testARunOvertakenByAChangeNeverPublishes() async throws {
         let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
         let finished = expectation(description: "the slow run ends")
         let monitor = IssueMonitor(sleep: { _ in }, check: { book, _, _ in
             if book.title == "slow" {
-                release.wait()
+                // Bound the wait so a small-core CI runner can never deadlock its cooperative pool.
+                _ = release.wait(timeout: .now() + 2)
                 finished.fulfill()
             }
             return BookPDF.Preflight(blockers: [Issue(problem: .blankPages([book.title.count]))])

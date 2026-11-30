@@ -501,6 +501,45 @@ struct EditorView: View, Localizing {
     }
 
     var editorContent: some View {
+        editorWithBookObservers
+            .onChange(of: inlineBoxFocus) { previous, current in
+                if previous != nil && current == nil && inlineEditingBox == previous { inlineEditingBox = nil }
+            }
+            .onChange(of: editorialFocus) { previous, current in
+                if let previous, current == nil, editingEditorial == previous { editingEditorial = nil }
+            }
+            .onChange(of: selectedText) { previous, current in
+                if current != nil, previous == nil, inspector == .page { inspector = .text }
+                if current == nil, inspector == .text { inspector = .page }
+            }
+            .onChange(of: selectedPhoto) { previous, id in
+                if canvasPhotoSelection?.photoID != id { canvasPhotoSelection = nil }
+                if comparePhotoOriginal != id { comparePhotoOriginal = nil }
+                if previous != id { filmAppliesToBook = false }
+                if let adjustmentEdit, adjustmentEdit.photoID != id { finishPhotoAdjustmentEdit() }
+                if case let .photo(target)? = filmEdit.target, target != id { finishFilmEdit() }
+                followSelectionInInspector(previous: previous, current: id)
+            }
+            .onChange(of: filmScope) { _, _ in finishFilmEdit() }
+            .onChange(of: pendingIssue) { _, issue in
+                guard let issue else { return }
+                pendingIssue = nil
+                revealIssue(issue)
+            }
+            .onDisappear {
+                issues.stop()
+                adjustmentPreviewTask?.cancel()
+                filmPreviewTask?.cancel()
+                undoManager?.removeAllActions(withTarget: undoTarget)
+            }
+            .overlay(alignment: .topLeading) {
+                dragPreview.allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .animation(.snappy(duration: 0.22), value: showsNavigator)
+            .animation(.snappy(duration: 0.22), value: showsTray)
+    }
+
+    private var editorPanes: some View {
         HStack(spacing: 0) {
             if showsNavigator {
                 // Selecting a photo or text must not rebuild every thumbnail of a long book.
@@ -534,73 +573,42 @@ struct EditorView: View, Localizing {
         .coordinateSpace(name: EditorDropTarget.coordinateSpace)
         .onPreferenceChange(EditorDropFrames.self) { dropFrameStorage.frames = $0 }
         .onPreferenceChange(CanvasHitMaps.self) { canvasHits.maps = $0 }
-        .task { recheckIssues(immediately: true) }
-        .task(id: book.pages.contains { $0.isMapPage }) {
-            if !mapDataReady, book.pages.contains(where: \.isMapPage) { mapDataReady = await MapDataStore.shared.prepare() }
-        }
-        .task(id: mapLocationsToRead) { await readMapLocations() }
-        .onChange(of: book) {
-            recheckIssues()
-            pruneGroupSelection()
-            pruneCropSession()
-        }
-        .onChange(of: proofProfileUsable) { _, usable in
-            if !usable { proofColors = false }
-        }
-        .onChange(of: canvasGroup) { groupDrag.resetAll() }
-        .onChange(of: selection) { selectionChanged() }
-        // A single selection anywhere (a library photo, the cover) ends a selection of several.
-        .onChange(of: selectedPhoto != nil || selectedBox != nil || selectedEditorial != nil || coverSide != nil) { _, single in
-            if single, canvasGroup.isActive { canvasGroup = CanvasGroupSelection() }
-        }
-        // A package renamed or moved in Finder changes where the photo files are looked up.
-        .onChange(of: directory) { recheckIssues(immediately: true) }
-        .onChange(of: checksSpellingInIssues) { recheckIssues(immediately: true) }
-        .onChange(of: book.photos.map(\.filename), initial: true) { refreshMissingFiles() }
-        // A file that disappears (or comes back) while the book is open shows up in the live check.
-        .onChange(of: issues.report) { _, report in
-            let found = report?.blockers.filter { if case .missingFile = $0.problem { true } else { false } }.count ?? 0
-            if found != missingFileIDs.count { refreshMissingFiles() }
-        }
-        .onChange(of: directory) { refreshMissingFiles() }
-        .onChange(of: book.photos.map(\.id), initial: true) { _, ids in
-            photoIndices = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.element, $0.offset) })
-        }
-        .onChange(of: inlineBoxFocus) { previous, current in
-            if previous != nil && current == nil && inlineEditingBox == previous { inlineEditingBox = nil }
-        }
-        .onChange(of: editorialFocus) { previous, current in
-            if let previous, current == nil, editingEditorial == previous { editingEditorial = nil }
-        }
-        .onChange(of: selectedText) { previous, current in
-            if current != nil, previous == nil, inspector == .page { inspector = .text }
-            if current == nil, inspector == .text { inspector = .page }
-        }
-        .onChange(of: selectedPhoto) { previous, id in
-            if canvasPhotoSelection?.photoID != id { canvasPhotoSelection = nil }
-            if comparePhotoOriginal != id { comparePhotoOriginal = nil }
-            if previous != id { filmAppliesToBook = false }
-            if let adjustmentEdit, adjustmentEdit.photoID != id { finishPhotoAdjustmentEdit() }
-            if case let .photo(target)? = filmEdit.target, target != id { finishFilmEdit() }
-            followSelectionInInspector(previous: previous, current: id)
-        }
-        .onChange(of: filmScope) { _, _ in finishFilmEdit() }
-        .onChange(of: pendingIssue) { _, issue in
-            guard let issue else { return }
-            pendingIssue = nil
-            revealIssue(issue)
-        }
-        .onDisappear {
-            issues.stop()
-            adjustmentPreviewTask?.cancel()
-            filmPreviewTask?.cancel()
-            undoManager?.removeAllActions(withTarget: undoTarget)
-        }
-        .overlay(alignment: .topLeading) {
-            dragPreview.allowsHitTesting(false).accessibilityHidden(true)
-        }
-        .animation(.snappy(duration: 0.22), value: showsNavigator)
-        .animation(.snappy(duration: 0.22), value: showsTray)
+    }
+
+    private var editorWithBookObservers: some View {
+        editorPanes
+            .task { recheckIssues(immediately: true) }
+            .task(id: book.pages.contains { $0.isMapPage }) {
+                if !mapDataReady, book.pages.contains(where: \.isMapPage) { mapDataReady = await MapDataStore.shared.prepare() }
+            }
+            .task(id: mapLocationsToRead) { await readMapLocations() }
+            .onChange(of: book) {
+                recheckIssues()
+                pruneGroupSelection()
+                pruneCropSession()
+            }
+            .onChange(of: proofProfileUsable) { _, usable in
+                if !usable { proofColors = false }
+            }
+            .onChange(of: canvasGroup) { groupDrag.resetAll() }
+            .onChange(of: selection) { selectionChanged() }
+            // A single selection anywhere (a library photo, the cover) ends a selection of several.
+            .onChange(of: selectedPhoto != nil || selectedBox != nil || selectedEditorial != nil || coverSide != nil) { _, single in
+                if single, canvasGroup.isActive { canvasGroup = CanvasGroupSelection() }
+            }
+            // A package renamed or moved in Finder changes where the photo files are looked up.
+            .onChange(of: directory) { recheckIssues(immediately: true) }
+            .onChange(of: checksSpellingInIssues) { recheckIssues(immediately: true) }
+            .onChange(of: book.photos.map(\.filename), initial: true) { refreshMissingFiles() }
+            // A file that disappears (or comes back) while the book is open shows up in the live check.
+            .onChange(of: issues.report) { _, report in
+                let found = report?.blockers.filter { if case .missingFile = $0.problem { true } else { false } }.count ?? 0
+                if found != missingFileIDs.count { refreshMissingFiles() }
+            }
+            .onChange(of: directory) { refreshMissingFiles() }
+            .onChange(of: book.photos.map(\.id), initial: true) { _, ids in
+                photoIndices = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.element, $0.offset) })
+            }
     }
 
     /// Observes clicks, keys and scrolls in the window for the canvas (`CanvasDeleteShortcut`).
