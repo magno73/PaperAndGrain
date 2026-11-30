@@ -1161,7 +1161,7 @@ final class Workspace: ObservableObject {
         guard let directory, !book.pages.isEmpty, !exporting else { return }
         let report = BookPDF.preflight(book, directory: directory, profile: .print)
         let messages = (report.blockers + report.warnings).map { $0.message(language: language) }
-        let blocked = !report.blockers.isEmpty
+        let blocked = !report.canExportPDF
         func chooseDestination() {
             let panel = NSSavePanel()
             panel.message = L10n.string("Choose where to create the PDF folder", language: language)
@@ -1181,7 +1181,10 @@ final class Workspace: ObservableObject {
             check.alertStyle = .warning
             check.addButton(withTitle: L10n.string("Cancel", language: language))
         } else {
-            check.addButton(withTitle: L10n.string("Continue", language: language))
+            let proceed = report.blockers.isEmpty
+                ? L10n.string("Continue", language: language)
+                : L10n.string("Export Anyway", language: language)
+            check.addButton(withTitle: proceed)
             check.addButton(withTitle: L10n.string("Cancel", language: language))
         }
         let origin = documentLocation

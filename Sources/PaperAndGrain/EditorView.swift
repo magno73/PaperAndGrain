@@ -24,6 +24,8 @@ struct EditorView: View, Localizing {
 
     let actions: EditorAppActions
 
+    @Binding var pendingIssue: BookPDF.PreflightIssue?
+
     @Environment(\.undoManager) var undoManager
 
     @FocusState var writing: Bool
@@ -583,6 +585,11 @@ struct EditorView: View, Localizing {
             followSelectionInInspector(previous: previous, current: id)
         }
         .onChange(of: filmScope) { _, _ in finishFilmEdit() }
+        .onChange(of: pendingIssue) { _, issue in
+            guard let issue else { return }
+            pendingIssue = nil
+            revealIssue(issue)
+        }
         .onDisappear {
             issues.stop()
             adjustmentPreviewTask?.cancel()

@@ -250,6 +250,36 @@ final class IssuesTests: XCTestCase {
         XCTAssertTrue(all.allSatisfy { !$0.symbol.isEmpty })
     }
 
+    func testFatalBlockersVsExportableProblems() {
+        // Non-fatal problems (text overflow, empty map, page count, color mode) remain in `blockers`
+        // while still allowing `canExportPDF` so the author can choose "Export Anyway…".
+        let exportable = BookPDF.Preflight(blockers: [
+            Issue(location: .page(1), problem: .textOverflows, target: .story),
+            Issue(location: .page(2), problem: .mapWithoutPlaces),
+            Issue(problem: .pageCount(.minimum(20), counted: 10, bookPages: 10)),
+            Issue(problem: .colorModeNotAccepted(asked: .cmyk)),
+        ])
+        XCTAssertFalse(exportable.blockers.isEmpty)
+        XCTAssertTrue(exportable.fatalBlockers.isEmpty)
+        XCTAssertTrue(exportable.canExportPDF)
+
+        // Physically unwriteable issues stay fatal and disable export.
+        let fatalProblems: [Issue.Problem] = [
+            .invalidDimensions,
+            .missingPhoto,
+            .missingFile("gone.jpg"),
+            .unreadableLUT("broken.cube"),
+            .colorProfileUnusable("FOGRA39"),
+            .sizeNotOffered(BookFormat(widthMM: 210, heightMM: 210), offered: [BookFormat(widthMM: 200, heightMM: 200)]),
+            .missingMeasure(.spine, tableLimit: nil),
+        ]
+        for problem in fatalProblems {
+            let report = BookPDF.Preflight(blockers: [Issue(problem: problem)])
+            XCTAssertFalse(report.canExportPDF, "\(problem.kind) should block PDF write")
+            XCTAssertEqual(report.fatalBlockers.count, 1)
+        }
+    }
+
     /// Timing of the live check on a real package. Set `PAPERGRAIN_PREFLIGHT_BOOK` to a book built
     /// with `cli build` (the status document records the 50-page, 150-photo case); it is skipped otherwise.
     /// For a release build: `swift test -c release -Xswiftc -enable-testing --filter testPreflightTiming`.

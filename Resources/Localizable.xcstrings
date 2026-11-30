@@ -5002,6 +5002,24 @@
         }
       }
     },
+    "Enter a valid value for each measure to continue.": {
+      "comment": "Validation note in the Export PDF sheet when a typed print measure is out of range or not a number.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid value for each measure to continue."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci un valore valido per ogni misura per continuare."
+          }
+        }
+      }
+    },
     "Equal gaps from left to right; the outer two stay": {
       "comment": "Help of Distribute Horizontally.",
       "extractionState": "manual",
@@ -5137,6 +5155,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esporta"
+          }
+        }
+      }
+    },
+    "Export Anyway": {
+      "comment": "Proceed button in the Print Check alert when only non-fatal problems are present.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Anyway"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esporta comunque"
+          }
+        }
+      }
+    },
+    "Export Anyway…": {
+      "comment": "Primary button in the Export PDF sheet when only non-fatal problems are present.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Anyway…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esporta comunque…"
           }
         }
       }
@@ -6333,6 +6387,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nascondi guide di stampa"
+          }
+        }
+      }
+    },
+    "Hide details": {
+      "comment": "Toggle label in the Export PDF preflight banner.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide details"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi dettagli"
           }
         }
       }
@@ -11491,6 +11563,24 @@
         }
       }
     },
+    "Show details": {
+      "comment": "Toggle label in the Export PDF preflight banner.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show details"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra dettagli"
+          }
+        }
+      }
+    },
     "Show every place again, centered": {
       "comment": "Help of Fit to Places.",
       "extractionState": "manual",
@@ -14435,6 +14525,24 @@
         }
       }
     },
+    "You can still export, or click a problem to fix it first.": {
+      "comment": "Banner in the Export PDF sheet when non-fatal problems exist.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can still export, or click a problem to fix it first."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puoi comunque esportare, oppure clicca un problema per correggerlo prima."
+          }
+        }
+      }
+    },
     "You can still export: the same warnings appear when the export finishes.": {
       "extractionState": "manual",
       "localizations": {
@@ -15079,6 +15187,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quadrata"
+          }
+        }
+      }
+    },
+    "preflight.show_issue": {
+      "comment": "Compact button next to a problem detail in the Export PDF sheet to reveal the object or setting.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra"
           }
         }
       }

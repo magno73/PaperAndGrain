@@ -14,6 +14,12 @@ extension BookPDF {
 
         var isClean: Bool { blockers.isEmpty && warnings.isEmpty }
 
+        /// Problems that physically prevent the PDF writer from producing a file.
+        var fatalBlockers: [PreflightIssue] { blockers.filter(\.problem.preventsPDFWrite) }
+
+        /// True when the PDF writer can still produce a file (possibly with warnings or non-fatal problems).
+        var canExportPDF: Bool { fatalBlockers.isEmpty }
+
         /// Issues grouped by where they are, in book order, for the list the author reads.
         func groups(of severity: IssueSeverity) -> [IssueGroup] {
             IssueGroup.groups(severity == .blocker ? blockers : warnings)
@@ -183,6 +189,21 @@ extension BookPDF {
                 case .colorProfileUnusable: "paintpalette"
                 case .colorModeNotAccepted: "drop.halffull"
                 case .outOfGamut: "eyedropper.halffull"
+                }
+            }
+
+            /// True only when the PDF writer cannot produce a file until this problem is fixed.
+            /// Editorial problems (text overflow, empty map, print-service page count or color mode)
+            /// remain flagged in `blockers`, while still allowing the author to export anyway.
+            var preventsPDFWrite: Bool {
+                switch self {
+                case .invalidDimensions, .missingPhoto, .missingFile, .unreadableLUT,
+                     .colorProfileUnusable, .sizeNotOffered, .missingMeasure:
+                    true
+                case .textOverflows, .mapWithoutPlaces, .pageCount, .colorModeNotAccepted,
+                     .lowResolution, .textOutsideSafeMargin, .photoNearEdge, .blankPages,
+                     .captionDoesNotFit, .mapDataMissing, .possibleMisspelling, .outOfGamut:
+                    false
                 }
             }
         }

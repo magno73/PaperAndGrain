@@ -21,6 +21,7 @@ struct PaperAndGrainApp: App, Localizing {
     @State private var showBookTemplates = false
     @State private var showPDFExport = false
     @State private var pendingPDFExport: PendingPDFExport?
+    @State private var pendingIssueToReveal: BookPDF.PreflightIssue?
     @State private var hasRestored = false
 
     private struct PendingPDFExport {
@@ -65,7 +66,8 @@ struct PaperAndGrainApp: App, Localizing {
                                    workspace.addDroppedPhotoPromises(promises, language: language, onImported: reveal)
                                },
                                onExport: { showPDFExport = true },
-                               actions: editorActions)
+                               actions: editorActions,
+                               pendingIssue: $pendingIssueToReveal)
                         // A Save As copy and its original share the book id: key on the session instead.
                         .id(workspace.editorSession)
                 } else {
@@ -90,7 +92,23 @@ struct PaperAndGrainApp: App, Localizing {
             }
             .modifier(BookSettingsSheets(workspace: workspace, language: language,
                                          showSettings: $showBookSettings, showTemplates: $showBookTemplates,
-                                         showPDFExport: $showPDFExport, onPDFExportDismiss: runPDFExport) { bookID, directory, request in
+                                         showPDFExport: $showPDFExport,
+                                         onRevealIssue: { issue in
+                                             showPDFExport = false
+                                             let opensBookSettings: Bool = switch issue.problem {
+                                             case .missingMeasure, .sizeNotOffered, .colorProfileUnusable,
+                                                  .colorModeNotAccepted, .invalidDimensions:
+                                                 true
+                                             default:
+                                                 false
+                                             }
+                                             if !opensBookSettings, issue.destination(in: workspace.book) != nil {
+                                                 pendingIssueToReveal = issue
+                                             } else if !workspace.isNewerFormat {
+                                                 DispatchQueue.main.async { showBookSettings = true }
+                                             }
+                                         },
+                                         onPDFExportDismiss: runPDFExport) { bookID, directory, request in
                 pendingPDFExport = PendingPDFExport(bookID: bookID, directory: directory, request: request)
                 showPDFExport = false
             })
@@ -243,6 +261,7 @@ private struct BookSettingsSheets: ViewModifier, Localizing {
     @Binding var showSettings: Bool
     @Binding var showTemplates: Bool
     @Binding var showPDFExport: Bool
+    let onRevealIssue: (BookPDF.PreflightIssue) -> Void
     let onPDFExportDismiss: () -> Void
     let onPDFExportSelect: (UUID, URL?, PDFExportRequest) -> Void
 
@@ -273,6 +292,7 @@ private struct BookSettingsSheets: ViewModifier, Localizing {
                 let directory = workspace.directory
                 PDFExportChooser(book: book, directory: directory, language: language,
                                  cancel: { showPDFExport = false },
+                                 openIssue: onRevealIssue,
                                  saveMeasures: { measures in
                                      guard workspace.book.id == book.id else { return }
                                      workspace.savePrintMeasures(measures, undoManager: undoManager,

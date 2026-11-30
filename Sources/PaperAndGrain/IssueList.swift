@@ -77,13 +77,15 @@ struct IssueList: View, Localizing {
         let kind = severity == .blocker ? tr("Problem") : tr("Warning")
         return HStack(spacing: 6) {
             if let open {
-                Button { open(issue) } label: { content(issue, message: message, tint: tint) }
-                    .buttonStyle(.plain)
-                    .help(tr("Go to the page and select it"))
-                    .accessibilityLabel(kind + ": " + spoken)
-                    .accessibilityHint(tr("Go to the page and select it"))
+                Button { open(issue) } label: {
+                    content(issue, message: message, tint: tint, showsDisclosure: true)
+                }
+                .buttonStyle(.plain)
+                .help(tr("Go to the page and select it"))
+                .accessibilityLabel(kind + ": " + spoken)
+                .accessibilityHint(tr("Go to the page and select it"))
             } else {
-                content(issue, message: message, tint: tint)
+                content(issue, message: message, tint: tint, showsDisclosure: false)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(kind + ": " + spoken)
             }
@@ -98,7 +100,8 @@ struct IssueList: View, Localizing {
         }
     }
 
-    private func content(_ issue: BookPDF.PreflightIssue, message: String, tint: Color) -> some View {
+    private func content(_ issue: BookPDF.PreflightIssue, message: String, tint: Color,
+                         showsDisclosure: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: issue.problem.symbol)
                 .foregroundStyle(tint)
@@ -109,13 +112,20 @@ struct IssueList: View, Localizing {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if showsDisclosure {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
     }
 }
 
-/// The list inside a limited height: it scrolls only when it does not fit.
+/// The list inside a limited height: it scrolls only when it does not fit, and keeps an explicit
+/// height when scrolling so SwiftUI sheets on macOS never collapse the list.
 struct IssueScroll<Content: View>: View {
     let maxHeight: Double
     @ViewBuilder let content: Content
@@ -123,7 +133,11 @@ struct IssueScroll<Content: View>: View {
     var body: some View {
         ViewThatFits(in: .vertical) {
             content
-            ScrollView { content }
+            ScrollView {
+                content
+                    .padding(.trailing, 8)
+            }
+            .frame(height: maxHeight)
         }
         .frame(maxHeight: maxHeight)
     }
