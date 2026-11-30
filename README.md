@@ -10,16 +10,7 @@ Everything runs on your Mac: photos are copied into self-contained `.papergrain`
 
 ## Demo
 
-[![Watch the Paper & Grain demo](docs/images/demo-cover.jpg)](docs/demo.md)
-
-[▶ Watch the 50-second demo](docs/demo.md)
-
-<details>
-<summary>Or play the demo inline on this page</summary>
-
 https://github.com/user-attachments/assets/c12cf39c-98ef-48e6-af52-c5d3b6184702
-
-</details>
 
 ## Highlights
 
