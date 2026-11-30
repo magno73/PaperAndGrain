@@ -2,9 +2,9 @@
 
 User-visible changes in each version of Paper & Grain, newest first. What has been tested, and what has not, is in [docs/status.md](docs/status.md).
 
-## 0.11.1 · 2026-11-29
+## 0.11.1 · 2026-11-30
 
-Second public beta. Download the universal Mac app and its SHA-256 checksum below. This build is signed ad hoc and has no Apple notarization ticket; see [Download and try it](https://github.com/magno73/PaperAndGrain#download-and-try-it) for Gatekeeper instructions, or build from source. Start with **Open the Sample Book** to explore the editor with no Photos permissions.
+Second public beta. Universal Mac app (Apple silicon and Intel), signed with Developer ID and notarized by Apple. Download the zip and its SHA-256 checksum below, verify with `shasum -a 256 -c Paper-and-Grain-0.11.1.zip.sha256`, unzip and move **Paper & Grain** to Applications. Start with **Open the Sample Book** to explore the editor with no Photos permissions.
 
 ### Keynote-style rich text editing
 

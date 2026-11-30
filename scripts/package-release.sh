@@ -2,6 +2,11 @@
 # Build a universal zip for GitHub Releases without replacing the locally installed app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ -z "${PAPERGRAIN_SIGNING_IDENTITY:-}" ] && [ -z "${PAPERGRAIN_NOTARY_PROFILE:-}" ] && [ -f "$HOME/.config/paperandgrain/release.env" ]; then
+    # Optional machine-local defaults (certificate name and Keychain profile name; no secrets).
+    # shellcheck disable=SC1091
+    source "$HOME/.config/paperandgrain/release.env"
+fi
 version="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
 # Sign on a local volume before publishing the archive to dist.
 staging="$(mktemp -d)"

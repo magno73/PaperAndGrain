@@ -372,7 +372,6 @@ Entries left out because a number could not be confirmed on the printer's own pa
 
 ## Known limitations
 
-- **Not notarized.** The downloadable app is signed but not notarized by Apple; macOS blocks it the first time (see the README).
 - **Tested only on macOS 27.** macOS 14, 15 and 26 are supported but untested.
 - **Spine never printed.** The spine geometry has been checked in PDFs only; a real printed spine has never been checked.
 - **Font embedding.** The templates use fonts that ship with macOS. Their license for embedding in PDFs of books that are sold has not been checked.

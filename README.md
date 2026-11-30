@@ -38,11 +38,9 @@ https://github.com/user-attachments/assets/c12cf39c-98ef-48e6-af52-c5d3b6184702
 
 ## Download and try it
 
-Download `Paper-and-Grain-<version>.zip` and its `.sha256` checksum from [Releases](https://github.com/magno73/PaperAndGrain/releases) (universal binary for Apple silicon and Intel, macOS 14 Sonoma or later; Liquid Glass panels on macOS 26+). Verify the archive with `shasum -a 256 -c Paper-and-Grain-<version>.zip.sha256`, unzip it and move **Paper & Grain** to Applications.
+Download `Paper-and-Grain-<version>.zip` and its `.sha256` checksum from [Releases](https://github.com/magno73/PaperAndGrain/releases) (universal binary for Apple silicon and Intel, macOS 14 Sonoma or later; Liquid Glass panels on macOS 26+). The release app is signed with Developer ID and notarized by Apple. Verify the archive with `shasum -a 256 -c Paper-and-Grain-<version>.zip.sha256`, unzip it and move **Paper & Grain** to Applications.
 
 Click **Open the Sample Book** on the welcome screen to try the full editor immediately with zero Photos permissions.
-
-**Gatekeeper note:** the public beta zip is signed ad hoc and has no Apple notarization ticket yet. If macOS blocks the first launch, either attempt to open the app once and choose **System Settings › Privacy & Security › Open Anyway** ([Apple's instructions](https://support.apple.com/en-us/102445)), clear quarantine on the unzipped app (`xattr -dr com.apple.quarantine "/Applications/Paper & Grain.app"`), or build directly from source below.
 
 ## Build from source
 
