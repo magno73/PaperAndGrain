@@ -1116,6 +1116,10 @@ final class Workspace: ObservableObject {
                 } else {
                     try files.moveItem(at: staging, to: destination)
                 }
+                var visible = URLResourceValues()
+                visible.isHidden = false
+                var finalURL = destination
+                try? finalURL.setResourceValues(visible)
             }
         } catch {
             if editorSession == session { problem = error.localizedDescription }

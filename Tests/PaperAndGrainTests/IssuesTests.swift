@@ -297,11 +297,13 @@ final class IssuesTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: pdfURL.path))
 
-        // Export Anyway writes the PDF without aborting on text overflow.
+        // Export Anyway writes the PDF without aborting on text overflow and keeps it visible in Finder.
         try BookPDF.write(book, directory: dir, to: pdfURL, allowTextOverflow: true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: pdfURL.path))
         let data = try Data(contentsOf: pdfURL)
         XCTAssertTrue(data.starts(with: Data("%PDF".utf8)))
+        let hidden = try pdfURL.resourceValues(forKeys: [.isHiddenKey]).isHidden
+        XCTAssertEqual(hidden, false, "Exported PDF must never inherit UF_HIDDEN from a dotfile temporary")
     }
 
     /// Timing of the live check on a real package. Set `PAPERGRAIN_PREFLIGHT_BOOK` to a book built

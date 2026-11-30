@@ -695,14 +695,16 @@ enum BookPDF {
         var left: Double, right: Double, top: Double, bottom: Double
     }
 
-    /// Streams the PDF into a hidden file next to `url` and moves it into place only when it is complete,
-    /// so a failed or cancelled export leaves an existing file untouched.
+    /// Streams the PDF into a temporary file on the same volume and moves it into place only when
+    /// complete, so a failed or cancelled export leaves any existing file untouched and never inherits
+    /// macOS's `UF_HIDDEN` flag from a dotfile temporary name.
     private static func render(_ book: Book, directory: URL, output: Output, to url: URL,
                                meter: ProgressMeter? = nil) throws {
         let fm = FileManager.default
-        let temporary = url.deletingLastPathComponent()
-            .appendingPathComponent(".\(url.deletingPathExtension().lastPathComponent)-\(UUID().uuidString).pdf")
-        defer { try? fm.removeItem(at: temporary) }
+        let stagingDir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                    appropriateFor: url, create: true)
+        defer { try? fm.removeItem(at: stagingDir) }
+        let temporary = stagingDir.appendingPathComponent(url.lastPathComponent)
         // Every color drawn while the document is written reads the output profile from here.
         try PrintColor.$converter.withValue(output.converter) {
             try PrintColor.$flattensTransparency.withValue(output.flattensTransparency) {
@@ -717,6 +719,10 @@ enum BookPDF {
         } else {
             try fm.moveItem(at: temporary, to: url)
         }
+        var visible = URLResourceValues()
+        visible.isHidden = false
+        var finalURL = url
+        try? finalURL.setResourceValues(visible)
     }
 
     private static func renderDocument(_ book: Book, directory: URL, output: Output, to url: URL,

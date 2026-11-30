@@ -94,6 +94,10 @@ enum BookStorage {
         } else {
             try files.moveItem(at: staging, to: destination)
         }
+        var visible = URLResourceValues()
+        visible.isHidden = false
+        var finalURL = destination
+        try? finalURL.setResourceValues(visible)
     }
 
     /// Copies keep the source permissions; a staged copy of a read-only package must become writable
