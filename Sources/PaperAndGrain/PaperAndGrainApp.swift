@@ -112,6 +112,10 @@ struct PaperAndGrainApp: App, Localizing {
                 pendingPDFExport = PendingPDFExport(bookID: bookID, directory: directory, request: request)
                 showPDFExport = false
             })
+            .onChange(of: showPDFExport) { wasOpen, isOpen in
+                // Trigger on programmatic dismissal as well as `onDismiss` (`runPDFExport` is idempotent).
+                if wasOpen && !isOpen { runPDFExport() }
+            }
             .onChange(of: workspace.newBookNeedsTemplate) { _, needed in
                 // A new book starts by choosing its look; Cancel keeps the base style.
                 guard needed else { return }

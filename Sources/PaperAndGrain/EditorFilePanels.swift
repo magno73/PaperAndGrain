@@ -34,36 +34,107 @@ enum EditorFilePanels {
     }
 
     static func present(_ panel: NSSavePanel, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard !presenting else {
+            completion(.cancel)
+            return
+        }
         let owner = parentWindow
-        guard !presenting, owner?.attachedSheet == nil, owner != nil || NSApp.isActive else {
+        guard owner != nil || NSApp.isActive else {
             completion(.cancel)
             return
         }
         presenting = true
-        let finish: (NSApplication.ModalResponse) -> Void = { response in
-            panel.orderOut(nil)
-            presenting = false
-            completion(response)
+        let show: () -> Void = {
+            let finish: (NSApplication.ModalResponse) -> Void = { response in
+                panel.orderOut(nil)
+                presenting = false
+                completion(response)
+            }
+            if let currentOwner = parentWindow ?? owner, currentOwner.attachedSheet == nil {
+                panel.beginSheetModal(for: currentOwner, completionHandler: finish)
+            } else {
+                panel.begin(completionHandler: finish)
+            }
         }
-        if let owner {
-            panel.beginSheetModal(for: owner, completionHandler: finish)
+        if let owner, owner.attachedSheet != nil {
+            waitForAttachedSheetToEnd(on: owner, onReady: show) {
+                presenting = false
+                completion(.cancel)
+            }
         } else {
-            panel.begin(completionHandler: finish)
+            show()
         }
     }
 
     static func present(_ alert: NSAlert, completion: @escaping (NSApplication.ModalResponse) -> Void) {
-        guard !presenting, let owner = parentWindow, owner.attachedSheet == nil else {
+        guard !presenting, let owner = parentWindow else {
             completion(.cancel)
             return
         }
         presenting = true
-        alert.beginSheetModal(for: owner) { response in
-            // AppKit finishes dismissing its alert after this completion returns.
-            // Start a subsequent file sheet on the next pass through the event loop.
-            DispatchQueue.main.async {
+        let show: () -> Void = {
+            guard let currentOwner = parentWindow ?? Optional(owner), currentOwner.attachedSheet == nil else {
                 presenting = false
-                completion(response)
+                completion(.cancel)
+                return
+            }
+            alert.beginSheetModal(for: currentOwner) { response in
+                // AppKit finishes dismissing its alert after this completion returns.
+                // Start a subsequent file sheet on the next pass through the event loop.
+                DispatchQueue.main.async {
+                    presenting = false
+                    completion(response)
+                }
+            }
+        }
+        if owner.attachedSheet != nil {
+            waitForAttachedSheetToEnd(on: owner, onReady: show) {
+                presenting = false
+                completion(.cancel)
+            }
+        } else {
+            show()
+        }
+    }
+
+    /// SwiftUI's sheet dismissal can fire before AppKit finishes detaching `window.attachedSheet`.
+    /// Wait briefly for the outgoing sheet to finish instead of silently dropping the next panel.
+    private static func waitForAttachedSheetToEnd(on window: NSWindow,
+                                                  onReady: @escaping () -> Void,
+                                                  onTimeout: @escaping () -> Void) {
+        final class Waiter {
+            var observer: NSObjectProtocol?
+            var finished = false
+        }
+        let waiter = Waiter()
+        let finish: (Bool) -> Void = { ready in
+            guard !waiter.finished else { return }
+            waiter.finished = true
+            if let observer = waiter.observer {
+                NotificationCenter.default.removeObserver(observer)
+                waiter.observer = nil
+            }
+            if ready { onReady() } else { onTimeout() }
+        }
+        waiter.observer = NotificationCenter.default.addObserver(
+            forName: NSWindow.didEndSheetNotification, object: window, queue: .main
+        ) { _ in
+            DispatchQueue.main.async {
+                if window.attachedSheet == nil { finish(true) }
+            }
+        }
+        Task { @MainActor in
+            let deadline = ContinuousClock.now + .milliseconds(1500)
+            while !waiter.finished {
+                if window.attachedSheet == nil {
+                    finish(true)
+                    return
+                }
+                if ContinuousClock.now >= deadline {
+                    finish(false)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(25))
             }
         }
     }

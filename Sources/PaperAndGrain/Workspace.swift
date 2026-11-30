@@ -1136,7 +1136,11 @@ final class Workspace: ObservableObject {
     func exportPDF(_ request: PDFExportRequest, language: String) {
         guard let directory, !book.pages.isEmpty, !exporting else { return }
         if case .printPackage = request {
-            exportPrint(language: language)
+            // The Export PDF sheet already showed the preflight; go straight to choosing the folder.
+            let panel = NSSavePanel()
+            panel.message = L10n.string("Choose where to create the PDF folder", language: language)
+            panel.nameFieldStringValue = safeFilename(book.title) + L10n.string(" – Print", language: language)
+            chooseExportDestination(panel, from: directory, request: .printPackage)
             return
         }
         let panel = NSSavePanel()
