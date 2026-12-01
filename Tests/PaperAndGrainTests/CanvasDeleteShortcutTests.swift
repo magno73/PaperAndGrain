@@ -19,6 +19,17 @@ final class CanvasDeleteShortcutTests: XCTestCase {
         XCTAssertEqual(EditorKeyboardTarget.none.deletionTarget(selectedPageID: page), .none)
     }
 
+    func testNavigatorDeleteKeepsFocusOnNextPageForConsecutiveDeletes() {
+        let first = UUID()
+        let second = UUID()
+        XCTAssertEqual(EditorKeyboardTarget.navigatorPage(first).afterDeletingNavigatorPage(nextPageID: second),
+                       .navigatorPage(second))
+        XCTAssertEqual(EditorKeyboardTarget.navigatorPage(first).afterDeletingNavigatorPage(nextPageID: nil), .none)
+        XCTAssertEqual(EditorKeyboardTarget.canvas.afterDeletingNavigatorPage(nextPageID: second), .none)
+        XCTAssertEqual(EditorKeyboardTarget.navigatorCover.afterDeletingNavigatorPage(nextPageID: second), .none)
+        XCTAssertEqual(EditorKeyboardTarget.none.afterDeletingNavigatorPage(nextPageID: second), .none)
+    }
+
     func testPassesThroughOtherShortcutsAndRepeats() {
         XCTAssertFalse(CanvasDeleteShortcut.isDeleteKey(0, modifiers: [], isRepeat: false))
         XCTAssertFalse(CanvasDeleteShortcut.isDeleteKey(51, modifiers: [], isRepeat: true))

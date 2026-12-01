@@ -116,6 +116,91 @@ struct BookPage: Identifiable, Hashable, Sendable {
         if !backgrounds.isEmpty { storyBackdropFrames = backgrounds.map(translated) }
     }
 
+    /// Resizes the story panel and its text blocks together inside `bounds`.
+    /// When a single template backdrop contains the blocks, padding is preserved and text reflows to the new box.
+    mutating func resizeStoryGroup(from original: CGRect, to destination: CGRect,
+                                   blocks: [PageComposition.TextBlock], backdrops: [CGRect], in bounds: CGRect) {
+        guard hasStoryText, !bounds.isEmpty, !original.isEmpty, original.width > 0, original.height > 0,
+              destination.minX.isFinite, destination.minY.isFinite,
+              destination.width.isFinite, destination.height.isFinite else { return }
+        let target = destination.intersection(bounds)
+        guard target.width >= 1, target.height >= 1 else { return }
+        if abs(target.minX - original.minX) < 0.001, abs(target.minY - original.minY) < 0.001,
+           abs(target.width - original.width) < 0.001, abs(target.height - original.height) < 0.001 { return }
+        let parts = blocks.filter { $0.role != .combined && !$0.frame.isEmpty }
+        guard !parts.isEmpty else { return }
+        let backgrounds = backdrops.filter { !$0.isEmpty }
+
+        if backgrounds.count == 1, let panel = backgrounds.first,
+           abs(panel.minX - original.minX) <= 1, abs(panel.minY - original.minY) <= 1,
+           abs(panel.maxX - original.maxX) <= 1, abs(panel.maxY - original.maxY) <= 1,
+           parts.allSatisfy({ panel.insetBy(dx: -1, dy: -1).contains($0.frame) }) {
+            let titlePart = parts.first { $0.role == .title }
+            let bodyPart = parts.first { $0.role == .body }
+            if titlePart == nil || bodyPart == nil || (titlePart!.frame.minY <= bodyPart!.frame.minY) {
+                storyBackdropFrames = [PageRect(target, in: bounds).clamped]
+                let oldLeft = parts.map { max(0, $0.frame.minX - panel.minX) }.min() ?? 0
+                let oldRight = parts.map { max(0, panel.maxX - $0.frame.maxX) }.min() ?? 0
+                let left = min(oldLeft, target.width * 0.25)
+                let right = min(oldRight, target.width * 0.25)
+                let innerX = target.minX + left
+                let innerWidth = max(1, target.width - left - right)
+
+                let topMost = parts.map(\.frame.minY).min() ?? panel.minY
+                let bottomMost = parts.map(\.frame.maxY).max() ?? panel.maxY
+                let oldTop = max(0, topMost - panel.minY)
+                let oldBottom = max(0, panel.maxY - bottomMost)
+                let top = min(oldTop, target.height * 0.25)
+                let bottom = min(min(oldTop, oldBottom), target.height * 0.25)
+                let availableHeight = max(1, target.height - top - bottom)
+
+                if let titlePart, let bodyPart {
+                    let rawGap = max(0, bodyPart.frame.minY - titlePart.frame.maxY)
+                    let gap = min(rawGap, availableHeight * 0.15)
+                    let desiredTitle = titlePart.text.length > 0
+                        ? max(16, EditorialTypesetter.requiredHeight(titlePart.text, width: innerWidth))
+                        : titlePart.frame.height
+                    let minBody = min(22, availableHeight * 0.35)
+                    let maxTitle = max(1, availableHeight - gap - minBody)
+                    let titleHeight = min(desiredTitle, maxTitle)
+                    let titleRect = CGRect(x: innerX, y: target.minY + top, width: innerWidth, height: titleHeight)
+                    let bodyTop = min(target.maxY - bottom - 1, titleRect.maxY + gap)
+                    let bodyHeight = max(1, target.maxY - bottom - bodyTop)
+                    let bodyRect = CGRect(x: innerX, y: bodyTop, width: innerWidth, height: bodyHeight)
+                    titleFrame = PageRect(titleRect, in: bounds).clamped
+                    storyFrame = PageRect(bodyRect, in: bounds).clamped
+                } else if titlePart != nil {
+                    let rect = CGRect(x: innerX, y: target.minY + top, width: innerWidth, height: availableHeight)
+                    titleFrame = PageRect(rect, in: bounds).clamped
+                } else if bodyPart != nil {
+                    let rect = CGRect(x: innerX, y: target.minY + top, width: innerWidth, height: availableHeight)
+                    storyFrame = PageRect(rect, in: bounds).clamped
+                }
+                return
+            }
+        }
+
+        let sx = target.width / original.width
+        let sy = target.height / original.height
+        func mapped(_ rect: CGRect) -> PageRect {
+            let projected = CGRect(x: target.minX + (rect.minX - original.minX) * sx,
+                                   y: target.minY + (rect.minY - original.minY) * sy,
+                                   width: max(1, rect.width * sx),
+                                   height: max(1, rect.height * sy))
+            let clipped = projected.intersection(bounds)
+            let safe = clipped.isEmpty ? projected : clipped
+            return PageRect(safe, in: bounds).clamped
+        }
+        for part in parts {
+            switch part.role {
+            case .title: titleFrame = mapped(part.frame)
+            case .body: storyFrame = mapped(part.frame)
+            case .combined: break
+            }
+        }
+        if !backgrounds.isEmpty { storyBackdropFrames = backgrounds.map(mapped) }
+    }
+
     mutating func placePhotoAcrossSpread(_ id: UUID) {
         let previous = photoIDs.first
         photoIDs.removeAll { $0 == id }

@@ -8,6 +8,11 @@ enum EditorKeyboardTarget: Equatable {
         if case let .navigatorPage(id) = self, id != selectedPageID { return .none }
         return self
     }
+
+    func afterDeletingNavigatorPage(nextPageID: UUID?) -> Self {
+        guard case .navigatorPage = self, let nextPageID else { return .none }
+        return .navigatorPage(nextPageID)
+    }
 }
 
 /// Routes editor commands and observes completed clicks without intercepting pointer events.

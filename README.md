@@ -6,7 +6,7 @@ A native, local-first Mac editor for travel photobooks with CMYK print PDF expor
 
 Everything runs on your Mac: photos are copied into self-contained `.papergrain` packages, analysed locally, and never uploaded. The only network request the app can make is a one-time fetch from `eci.org` when you explicitly click **Download PSO Coated v3 from ECI…**. The interface is available in English and Italian (**Settings**, ⌘,).
 
-> **Public beta:** used to build real books and backed by 407 automated tests, currently tested on macOS 27 (macOS 14, 15 and 26 are supported in code and CI, not yet tested interactively). Print PDFs are not certified PDF/X: check every PDF with your print shop before ordering.
+> **Public beta:** used to build real books and backed by 412 automated tests, currently tested on macOS 27 (macOS 14, 15 and 26 are supported in code and CI, not yet tested interactively). Print PDFs are not certified PDF/X: check every PDF with your print shop before ordering.
 
 ## Demo
 
@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/c12cf39c-98ef-48e6-af52-c5d3b6184702
 
 - **Local-first, printer-agnostic workflow.** Start from a Photos album or Finder files across 21 photobook formats or custom dimensions, without uploading photos to a printer's web app or locking your layout to one vendor.
 - **Twelve editorial templates.** Three families (**Classics**, **Studio**, **Photobook**) set paper tone, typography, margins, page rhythm, text-over-photo panels and spine layout ([template notes](docs/templates.md)).
-- **Shared Core Text layout and rich inline editing.** Double-click or press Return on any text box, heading, story or cover face to edit in place with live resize handles, border-drag moving, auto-grow, **Bold** (⌘B), **Italic** (⌘I), **Underline** (⌘U), **Strikethrough**, **Character Spacing** and per-selection formatting. The canvas, thumbnails and PDF share the same Core Text renderer.
+- **Shared Core Text layout and rich inline editing.** Double-click or press Return on any text box, heading, story or cover face to edit in place with live resize handles, border-drag moving, resizable template story panels, auto-grow, **Bold** (⌘B), **Italic** (⌘I), **Underline** (⌘U), **Strikethrough**, **Character Spacing** and per-selection formatting. The canvas, thumbnails and PDF share the same Core Text renderer.
 - **Full page-layout controls.** Automatic galleries, fixed layouts, full-bleed spreads, snapping alignment guides, multi-object align/distribute, layers, copy/paste/duplicate, captions (auto-filled from place and date), near-duplicate photo stacking (**Stack Similar Photos**) and missing-file relinking.
 - **Photo adjustments and film looks.** On-device **Auto Enhance**, light, color, B&W, detail, curves, levels, selective color, 14 bundled film-emulation LUTs and custom `.cube` / HaldCLUT import, per photo or book-wide.
 - **Offline vector map pages.** Draws trip routes, land, lakes, borders and place labels from bundled Natural Earth public-domain data with zero map API calls; pan, zoom and hide or rename places directly on the canvas.

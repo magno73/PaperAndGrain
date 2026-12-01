@@ -63,6 +63,76 @@ final class StoryGroupTests: XCTestCase {
         XCTAssertEqual(page, original)
     }
 
+    func testResizingSwissGridPanelUpdatesBackdropMarkAndReflowsText() throws {
+        let swiss = Book(title: "Namibia", template: .swissGrid)
+        var page = BookPage(text: "Red dunes at sunrise along the salt pan.", heading: "Sossusvlei",
+                            arrangement: .textOverPhoto)
+        let original = PageComposition(page: page, book: swiss)
+        let blocks = original.storyBlocks(page: page, book: swiss)
+        let backdrops = original.storyBackgroundFrames(page: page, blocks: blocks)
+        let panel = try XCTUnwrap(backdrops.first)
+
+        // Grow taller and narrower inside the page bounds.
+        let target = CGRect(x: panel.minX + 20, y: panel.minY - 60,
+                            width: panel.width - 120, height: panel.height + 60)
+        page.resizeStoryGroup(from: panel, to: target, blocks: blocks, backdrops: backdrops, in: original.bounds)
+
+        let resized = PageComposition(page: page, book: swiss)
+        let resizedBlocks = resized.storyBlocks(page: page, book: swiss)
+        let resizedBackdrops = resized.storyBackgroundFrames(page: page, blocks: resizedBlocks)
+        let newPanel = try XCTUnwrap(resizedBackdrops.first)
+        equalRect(newPanel, target)
+
+        let redMark = try XCTUnwrap(swiss.editorialStyle.overlayMark(in: newPanel))
+        XCTAssertEqual(redMark.minX, newPanel.minX, accuracy: 0.001)
+        XCTAssertEqual(redMark.height, newPanel.height, accuracy: 0.001)
+
+        let titleBlock = try XCTUnwrap(resizedBlocks.first { $0.role == .title })
+        let bodyBlock = try XCTUnwrap(resizedBlocks.first { $0.role == .body })
+        XCTAssertTrue(newPanel.insetBy(dx: -0.5, dy: -0.5).contains(titleBlock.frame))
+        XCTAssertTrue(newPanel.insetBy(dx: -0.5, dy: -0.5).contains(bodyBlock.frame))
+        XCTAssertLessThan(titleBlock.frame.width, panel.width - 120)
+        XCTAssertGreaterThan(bodyBlock.frame.maxY, titleBlock.frame.maxY)
+
+        // Round-trips cleanly through Codable.
+        let decoded = try JSONDecoder().decode(BookPage.self, from: JSONEncoder().encode(page))
+        XCTAssertEqual(decoded, page)
+    }
+
+    func testResizingStoryGroupWithoutBackdropScalesBlocksProportionally() throws {
+        var page = BookPage(text: "Story text", heading: "Chapter One", arrangement: .textOnly)
+        let original = PageComposition(page: page, book: book)
+        let blocks = original.storyBlocks(page: page, book: book)
+        let group = blocks.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+        let shrunk = CGRect(x: group.minX + 10, y: group.minY + 10,
+                            width: group.width * 0.7, height: group.height * 0.8)
+        page.resizeStoryGroup(from: group, to: shrunk, blocks: blocks, backdrops: [], in: original.bounds)
+        let updated = PageComposition(page: page, book: book)
+        let newBlocks = updated.storyBlocks(page: page, book: book)
+        let newGroup = newBlocks.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+        XCTAssertEqual(newGroup.width, shrunk.width, accuracy: 0.5)
+        XCTAssertEqual(newGroup.height, shrunk.height, accuracy: 0.5)
+    }
+
+    func testNoOpResizeKeepsLegacyGeometryImplicit() throws {
+        var page = BookPage(text: "Caption", heading: "Title", arrangement: .textOverPhoto)
+        let original = page
+        let composition = PageComposition(page: page, book: book)
+        let blocks = composition.storyBlocks(page: page, book: book)
+        let backdrops = composition.storyBackgroundFrames(page: page, blocks: blocks)
+        let panel = try XCTUnwrap(backdrops.first)
+        page.resizeStoryGroup(from: panel, to: panel, blocks: blocks, backdrops: backdrops, in: composition.bounds)
+        XCTAssertEqual(page, original)
+    }
+
+    func testMappedBackdropsScalesForLivePreview() {
+        let original = CGRect(x: 40, y: 100, width: 200, height: 100)
+        let target = CGRect(x: 60, y: 80, width: 300, height: 150)
+        let mapped = CanvasStoryGrip.mappedBackdrops([original], from: original, to: target)
+        XCTAssertEqual(mapped.count, 1)
+        equalRect(mapped[0], target)
+    }
+
     private func equalRect(_ actual: CGRect, _ expected: CGRect, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.00001, file: file, line: line)
         XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.00001, file: file, line: line)

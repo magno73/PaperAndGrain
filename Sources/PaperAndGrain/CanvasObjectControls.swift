@@ -309,7 +309,9 @@ enum CanvasCorner: CaseIterable {
 struct CanvasResizeHandles<ResizeGesture: Gesture>: View {
     let size: CGSize
     var showsWidthHandles = false
+    var showsHeightHandles = false
     var widthGesture: ((CanvasCorner) -> ResizeGesture)? = nil
+    var heightGesture: ((CanvasCorner) -> ResizeGesture)? = nil
     let gesture: (CanvasCorner) -> ResizeGesture
 
     var body: some View {
@@ -320,6 +322,10 @@ struct CanvasResizeHandles<ResizeGesture: Gesture>: View {
             if showsWidthHandles, size.height >= 20, let widthGesture {
                 widthHandle(.bottomLeft, with: widthGesture)
                 widthHandle(.bottomRight, with: widthGesture)
+            }
+            if showsHeightHandles, size.width >= 28, let heightGesture {
+                heightHandle(.topLeft, with: heightGesture)
+                heightHandle(.bottomLeft, with: heightGesture)
             }
         }
     }
@@ -333,6 +339,17 @@ struct CanvasResizeHandles<ResizeGesture: Gesture>: View {
             .gesture(widthGesture(side))
             .accessibilityHidden(true)
             .position(x: side.isLeft ? 6.5 : size.width - 6.5, y: size.height / 2)
+    }
+
+    private func heightHandle(_ side: CanvasCorner, with heightGesture: (CanvasCorner) -> ResizeGesture) -> some View {
+        Capsule().fill(.tint)
+            .strokeBorder(.white, lineWidth: 1)
+            .frame(width: 13, height: 6)
+            .frame(width: 18, height: 13)
+            .contentShape(Rectangle())
+            .gesture(heightGesture(side))
+            .accessibilityHidden(true)
+            .position(x: size.width / 2, y: side.isTop ? 6.5 : size.height - 6.5)
     }
 
     private func handle(_ corner: CanvasCorner) -> some View {

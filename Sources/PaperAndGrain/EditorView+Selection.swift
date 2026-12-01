@@ -18,7 +18,9 @@ extension EditorView {
         }
         let insideCanvas = dropFrames[.canvasViewport]?.contains(point) == true
         guard insideCanvas else {
-            if showsTray, let id = libraryHitFrames.frames.photo(at: point) {
+            if let leaf = navigatorPage(at: point) {
+                selectNavigatorPage(leaf)
+            } else if showsTray, let id = libraryHitFrames.frames.photo(at: point) {
                 selectLibraryPhoto(id)
             }
             return
@@ -73,6 +75,17 @@ extension EditorView {
         return canvasHits.maps[surface]?.target(at: point, in: frame)
     }
 
+    func resignTextFocus() {
+        writing = false
+        writingBox = false
+        headingFocused = false
+        searchingPhotos = false
+        if let responder = NSApp.keyWindow?.firstResponder,
+           responder is NSText || responder is NSTextField {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+        }
+    }
+
     func clearCanvasSelection() {
         if canvasGroup != CanvasGroupSelection() { canvasGroup = CanvasGroupSelection() }
         finishCrop()
@@ -81,9 +94,7 @@ extension EditorView {
         canvasPhotoSelection = nil
         selectedBox = nil
         selectedEditorial = nil
-        writing = false
-        writingBox = false
-        searchingPhotos = false
+        resignTextFocus()
         filmScope = .book
     }
 
@@ -174,9 +185,9 @@ extension EditorView {
     func selectCanvasPhoto(_ id: UUID, in leaf: BookPage) {
         if cropSession?.surface != .canvasPage(leaf.id) || cropSession?.photoID != id { finishCrop() }
         endInlineTextEditing()
+        resignTextFocus()
         select(leaf)
         canvasGroup = CanvasGroupSelection()
-        searchingPhotos = false
         selectedBox = nil
         selectedEditorial = nil
         selectedPhoto = id
@@ -189,7 +200,10 @@ extension EditorView {
 
     func selectTextBox(_ id: UUID, in leaf: BookPage) {
         finishCrop()
-        if inlineEditingBox != id { endInlineTextEditing() }
+        if inlineEditingBox != id {
+            endInlineTextEditing()
+            resignTextFocus()
+        }
         select(leaf)
         canvasGroup = CanvasGroupSelection()
         selectedBox = id
@@ -317,16 +331,16 @@ extension EditorView {
 
     func selectEditorial(_ object: EditorialObject, on leaf: BookPage? = nil) {
         finishCrop()
-        if editingEditorial != object { endInlineTextEditing() }
+        if editingEditorial != object {
+            endInlineTextEditing()
+            resignTextFocus()
+        }
         if let leaf { select(leaf) }
         canvasGroup = CanvasGroupSelection()
         selectedEditorial = object
         selectedBox = nil
         selectedPhoto = nil
         canvasPhotoSelection = nil
-        searchingPhotos = false
-        writing = false
-        writingBox = false
         inspector = .text
     }
 

@@ -871,36 +871,36 @@
         }
       }
     },
-    "**Insert › Text Box** or **Page Heading**. Double-click or press Return on a selected text frame to edit directly in place with live resize handles; press Esc to finish, or click **+** on the bottom edge when text overflows.": {
+    "**Insert › Text Box** or **Page Heading**. Double-click or press Return on a selected text frame to edit directly in place with live resize handles; press Esc to finish, or click **+** on the bottom edge when text overflows. Click the border or handle of a template story panel to move or resize the panel and its text together.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Insert › Text Box** or **Page Heading**. Double-click or press Return on a selected text frame to edit directly in place with live resize handles; press Esc to finish, or click **+** on the bottom edge when text overflows."
+            "value": "**Insert › Text Box** or **Page Heading**. Double-click or press Return on a selected text frame to edit directly in place with live resize handles; press Esc to finish, or click **+** on the bottom edge when text overflows. Click the border or handle of a template story panel to move or resize the panel and its text together."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Inserisci › Casella di testo** o **Titolo pagina**. Fai doppio clic o premi Invio su un riquadro di testo selezionato per modificarlo direttamente in pagina con le maniglie attive; premi Esc per terminare o clicca **+** sul bordo inferiore se il testo eccede."
+            "value": "**Inserisci › Casella di testo** o **Titolo pagina**. Fai doppio clic o premi Invio su un riquadro di testo selezionato per modificarlo direttamente in pagina con le maniglie attive; premi Esc per terminare o clicca **+** sul bordo inferiore se il testo eccede. Clicca sul bordo o sulla maniglia di un pannello di testo del modello per spostare o ridimensionare insieme riquadro e testo."
           }
         }
       }
     },
-    "**Layout** picks the page layout. Drag the **Pages** thumbnails to reorder; ← → and ↑ ↓ move between pages and spreads.": {
+    "**Layout** picks the page layout. Drag the **Pages** thumbnails to reorder; ← → and ↑ ↓ move between pages and spreads, and Delete removes the selected page (⌘Z to undo).": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Layout** picks the page layout. Drag the **Pages** thumbnails to reorder; ← → and ↑ ↓ move between pages and spreads."
+            "value": "**Layout** picks the page layout. Drag the **Pages** thumbnails to reorder; ← → and ↑ ↓ move between pages and spreads, and Delete removes the selected page (⌘Z to undo)."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Impagina** sceglie il modello della pagina. Trascina le miniature delle **Pagine** per riordinarle; ← → e ↑ ↓ si spostano fra pagine e doppie."
+            "value": "**Impagina** sceglie il modello della pagina. Trascina le miniature delle **Pagine** per riordinarle; ← → e ↑ ↓ si spostano fra pagine e doppie, e Canc elimina la pagina selezionata (⌘Z per annullare)."
           }
         }
       }
@@ -10824,6 +10824,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ripristina stile del modello"
+          }
+        }
+      }
+    },
+    "Resize Story Box": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize Story Box"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ridimensiona riquadro testo"
           }
         }
       }

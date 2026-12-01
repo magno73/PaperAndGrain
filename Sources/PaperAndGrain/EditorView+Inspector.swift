@@ -240,7 +240,7 @@ extension EditorView {
                             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(writing ? pine : edge) }
                             .accessibilityLabel(tr("Story"))
                     }
-                    if storyLayout && (page.titleFrame != nil || page.storyFrame != nil) {
+                    if storyLayout && (page.titleFrame != nil || page.storyFrame != nil || page.storyBackdropFrames != nil) {
                         Button(tr("Reset Heading and Text Placement")) {
                             guard let index = book.pages.firstIndex(where: { $0.id == page.id }) else { return }
                             endInlineTextEditing()

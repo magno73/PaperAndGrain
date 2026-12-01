@@ -181,9 +181,7 @@ extension EditorView {
         let number = spreadNumber([leaf])
         let label = first && !paired ? tr("First Page") : number
         return navigatorCard(label, active: active) {
-            select(leaf)
-            clearCanvasSelection()
-            editorInput.target = .navigatorPage(leaf.id)
+            selectNavigatorPage(leaf)
         } preview: {
             navigatorPreview(for: .navigatorPage(leaf.id)) {
                 mini(leaf)
@@ -255,6 +253,7 @@ extension EditorView {
         let width = min(thumbBase * 1.9, thumbBase * aspect)
         return navigatorCard(coverName(side), active: coverSide == side) {
             selectCover(side)
+            resignTextFocus()
             editorInput.target = .navigatorCover
         } preview: {
             navigatorPreview(for: .cover(front: side == .front)) {
@@ -362,7 +361,24 @@ extension EditorView {
 
     /// Clicks inside the navigator keep its keyboard focus; the row's own action sets the page.
     func isNavigatorPoint(_ point: CGPoint) -> Bool {
-        showsNavigator && point.x <= navigatorWidth
+        guard showsNavigator else { return false }
+        if dropFrames[.navigatorViewport]?.contains(point) == true { return true }
+        return point.x <= navigatorWidth + 16
+    }
+
+    func navigatorPage(at point: CGPoint) -> BookPage? {
+        guard showsNavigator, dropFrames[.navigatorViewport]?.contains(point) == true else { return nil }
+        for (target, frame) in dropFrames where frame.contains(point) {
+            if case .navigatorGap = target { return nil }
+        }
+        return book.pages.first { dropFrames[.navigatorPage($0.id)]?.contains(point) == true }
+    }
+
+    func selectNavigatorPage(_ leaf: BookPage) {
+        select(leaf)
+        clearCanvasSelection()
+        resignTextFocus()
+        editorInput.target = .navigatorPage(leaf.id)
     }
 
     func select(_ leaf: BookPage) {
@@ -377,18 +393,31 @@ extension EditorView {
             filmScope = .book
             writing = false
             writingBox = false
+            headingFocused = false
         }
         coverSide = nil
         selection = leaf.id
     }
 
     func deletePage() {
+        deletePage(keepNavigatorFocus: false)
+    }
+
+    func deletePage(keepNavigatorFocus: Bool) {
         guard let index else { return }
+        let deletedID = book.pages[index].id
         cropSession = nil
         endInlineTextEditing()
         editPages(tr("Delete Page")) { $0.remove(at: index) }
-        selection = book.pages.isEmpty ? nil : book.pages[min(index, book.pages.count - 1)].id
-        editorInput.target = .none
+        let nextSelection = book.pages.isEmpty ? nil : book.pages[min(index, book.pages.count - 1)].id
+        if let undoManager {
+            undoTarget.registerSelection(undoManager, binding: $selection, book: $book, bookID: book.id,
+                                         restoring: deletedID, then: nextSelection)
+        }
+        selection = nextSelection
+        editorInput.target = keepNavigatorFocus
+            ? EditorKeyboardTarget.navigatorPage(deletedID).afterDeletingNavigatorPage(nextPageID: nextSelection)
+            : .none
         canvasPhotoSelection = nil
         selectedPhoto = nil
         selectedBox = nil
@@ -486,9 +515,9 @@ extension EditorView {
     }
 
     func deleteNavigatorPage(_ id: UUID) -> Bool {
-        guard showsNavigator, !showDelete, cropSession == nil, selection == id, page?.id == id,
-              !writing, !writingBox, inlineBoxFocus == nil, editorialFocus == nil, !searchingPhotos else { return false }
-        deletePage()
+        guard showsNavigator, !showDelete, cropSession == nil, page?.id == id,
+              !writing, !writingBox, !headingFocused, inlineBoxFocus == nil, editorialFocus == nil, !searchingPhotos else { return false }
+        deletePage(keepNavigatorFocus: true)
         return true
     }
 }

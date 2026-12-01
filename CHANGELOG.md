@@ -2,6 +2,13 @@
 
 User-visible changes in each version of Paper & Grain, newest first. What has been tested, and what has not, is in [docs/status.md](docs/status.md).
 
+## Unreleased
+
+### Editor
+
+- **Fast page deletion in Pages sidebar:** clicking a page thumbnail in the left sidebar resigns any active inspector or search text field focus so pressing Backspace / Delete immediately removes the page (undoable with ⌘Z, restoring selection) and keeps focus on the next page for rapid consecutive deletions; fixed hit detection along the right edge of the floating macOS 26 sidebar.
+- **Resizable template story panels:** selecting a template story box (such as the Swiss Grid, Postcard, Berlin Notebook or Road Log text-over-photo panel with its accent border) now shows corner and edge resize handles that stretch the backdrop and accent mark live and reflow heading and body text inside the resized box in one undo step, with identical thumbnail and PDF output.
+
 ## 0.11.1 · 2026-11-30
 
 Second public beta. Universal Mac app (Apple silicon and Intel), signed with Developer ID and notarized by Apple. Download the zip and its SHA-256 checksum below, verify with `shasum -a 256 -c Paper-and-Grain-0.11.1.zip.sha256`, unzip and move **Paper & Grain** to Applications. Start with **Open the Sample Book** to explore the editor with no Photos permissions.

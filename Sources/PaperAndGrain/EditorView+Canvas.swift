@@ -526,14 +526,23 @@ extension EditorView {
                              backdrops: backings.map { scaled($0, by: scale) },
                              alignmentTargets: composition.photos.map { scaled($0.frame.intersection(composition.bounds), by: scale) }
                                 + composition.textBoxes.map { scaled($0.frame.rect(in: composition.bounds), by: scale) },
-                             selected: selectedEditorial == object || isGroupMember(.story, on: leaf.id),
+                             selected: selectedEditorial == object,
+                             outlined: isGroupMember(.story, on: leaf.id),
+                             minimumSize: CGSize(width: 88 * scale, height: 44 * scale),
+                             moveSpace: .named(leaf.id),
                              moveLabel: tr("Move Story Group"),
                              onSelect: { activateCanvas { selectEditorial(object, on: leaf) } },
                              onNudge: { nudgeFromKeyboard($0) { selectEditorial(object, on: leaf) } },
                              onMove: { delta in moveStoryGroup(on: leaf.id, by: CGSize(width: delta.width / scale,
                                                                                      height: delta.height / scale)) },
-                             groupMove: groupMove(.story, on: leaf, scale: scale)) {
-                canvasStoryContents(leaf, composition: composition, blocks: blocks, backings: backings,
+                             onResize: { next in
+                                 resizeStoryGroup(on: leaf.id, from: group, to: scaled(next, by: 1 / scale))
+                             },
+                             groupMove: groupMove(.story, on: leaf, scale: scale)) { liveFrame in
+                let shownBackings = liveFrame.map {
+                    CanvasStoryGrip.mappedBackdrops(backings, from: group, to: scaled($0, by: 1 / scale))
+                } ?? backings
+                canvasStoryContents(leaf, composition: composition, blocks: blocks, backings: shownBackings,
                                     bounds: bounds, scale: scale)
             }
         } else {

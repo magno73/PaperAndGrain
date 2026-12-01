@@ -67,6 +67,18 @@ extension EditorView {
         }
     }
 
+    func resizeStoryGroup(on pageID: UUID, from original: CGRect, to destination: CGRect) {
+        guard let index = book.pages.firstIndex(where: { $0.id == pageID }) else { return }
+        let leaf = book.pages[index]
+        let composition = pageComposition(leaf)
+        let blocks = composition.storyBlocks(page: leaf, book: book)
+        let backings = composition.storyBackgroundFrames(page: leaf, blocks: blocks)
+        editPages(tr("Resize Story Box")) { pages in
+            pages[index].resizeStoryGroup(from: original, to: destination, blocks: blocks, backdrops: backings,
+                                          in: composition.bounds)
+        }
+    }
+
     func applyPageArrangement(_ arrangement: PageArrangement?, to pageID: UUID) {
         finishCrop()
         endInlineTextEditing()

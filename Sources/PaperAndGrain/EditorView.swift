@@ -923,8 +923,8 @@ final class EditorUndo {
         manager.setActionName(name)
     }
 
-    /// Makes undo and redo of a page insertion also move the page selection.
-    func registerSelection(_ manager: UndoManager, binding: Binding<UUID?>, book: Binding<Book>, bookID: UUID, restoring: UUID, then next: UUID) {
+    /// Makes undo and redo of a page insertion or deletion also move the page selection.
+    func registerSelection(_ manager: UndoManager, binding: Binding<UUID?>, book: Binding<Book>, bookID: UUID, restoring: UUID?, then next: UUID?) {
         manager.registerUndo(withTarget: self) { [weak manager] target in
             guard let manager, book.wrappedValue.id == bookID else { return }
             binding.wrappedValue = restoring
