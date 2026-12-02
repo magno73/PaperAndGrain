@@ -2,7 +2,9 @@
 
 User-visible changes in each version of Paper & Grain, newest first. What has been tested, and what has not, is in [docs/status.md](docs/status.md).
 
-## Unreleased
+## 0.11.2 · 2026-12-02
+
+Public beta maintenance update. Universal Mac app (Apple silicon and Intel), signed with Developer ID and notarized by Apple. Download the zip and its SHA-256 checksum below, verify with `shasum -a 256 -c Paper-and-Grain-0.11.2.zip.sha256`, unzip and move **Paper & Grain** to Applications. Start with **Open the Sample Book** to explore the editor with no Photos permissions.
 
 ### Editor
 
